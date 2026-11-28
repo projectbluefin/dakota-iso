@@ -24,7 +24,6 @@ The docs are the source of truth for build quirks, disk space requirements, and 
 git clone https://github.com/projectbluefin/dakota-iso
 cd dakota-iso
 just iso-sd-boot dakota         # full ISO build
-just iso-sd-boot dakota-nvidia  # nvidia variant
 just boot-iso-serial dakota     # boot + smoke test in QEMU
 ```
 
@@ -41,11 +40,14 @@ gh pr create --repo projectbluefin/dakota-iso --base main
 
 ## CI
 
-Two workflows run on PRs:
-- `lint.yml` — shell and YAML hygiene
-- `test.yml` — container build smoke test
+These workflows run on PRs:
+- `lint.yml` — ShellCheck and the pinned-fetches check
+- `test.yml` — Python unit tests (`pytest tests/`)
+- `smoke-test.yml` — minimal smoke test
+- `test-plain-install.yml` — reports the `Plain E2E gate` check; the plain install E2E itself runs in the merge queue
+- `utah-image-installer.yml` — only for PRs that change `image-installer/utah/`, that workflow, or `tests/test_utah_image_installer.py`
 
-Full ISO builds and LUKS E2E tests run on push to `main` and weekly. See [`docs/ci.md`](docs/ci.md).
+The Dakota ISO is built and published daily (`build-iso.yml`). The LUKS and plain install E2E tests run on push to `main` (docs-only changes are skipped) and weekly. See [`docs/ci.md`](docs/ci.md).
 
 ## Related repos
 
