@@ -6,6 +6,7 @@ That only fails the pipeline if the E2E step that runs the script forwards the
 exit code and is not itself waved through. These tests pin that wiring so the
 gate a graduated check relies on cannot quietly stop gating.
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -30,29 +31,64 @@ def _find_step(workflow, name):
     raise AssertionError(f"step {name!r} not found in {workflow}")
 
 
+def _recipe_body(just, name):
+    lines = just.splitlines()
+    start = next(
+        index
+        for index, line in enumerate(lines)
+        if re.match(rf"^{re.escape(name)}(?:\s|:)", line)
+    )
+    body = []
+    for line in lines[start + 1:]:
+        if line and not line[0].isspace() and not line.startswith("#"):
+            break
+        body.append(line.strip())
+    return body
+
+
 class TestStrictPostBootContract(unittest.TestCase):
     def test_recipes_forward_the_verify_exit_code(self):
         # The plain recipe captures verify-post-install.sh's rc and exits with
         # it; the LUKS recipe runs it under `set -e`, so a strict failure also
         # aborts the recipe with that rc. Either way the lane sees the exit.
         just = JUSTFILE.read_text()
-        lines = [line.strip() for line in just.splitlines()]
+        plain_lines = _recipe_body(just, "plain-verify-qemu")
         # Whole lines, not fragments: an `|| true` on either call would keep
         # every fragment and still drop the script's exit code.
-        required = (
-            ("POST_BOOT_RC=0",
-             "plain-verify-qemu must start POST_BOOT_RC at 0."),
-            ('bash "scripts/verify-post-install.sh" "{{plain-qemu-vsock-dir}}" "none" || POST_BOOT_RC=$?',
-             "plain-verify-qemu must keep verify-post-install.sh's exit code."),
-            ('exit "$POST_BOOT_RC"',
-             "plain-verify-qemu must exit with verify-post-install.sh's exit code."),
-            ('bash "scripts/verify-post-install.sh" "{{luks-qemu-vsock-dir}}" "luks-passphrase"',
-             "luks-verify-qemu must run verify-post-install.sh alone on its "
-             "line, so set -e passes its exit code on."),
+        plain_required = (
+            "POST_BOOT_RC=0",
+            'bash "scripts/verify-post-install.sh" "{{plain-qemu-vsock-dir}}" "none" || POST_BOOT_RC=$?',
+            'exit "$POST_BOOT_RC"',
         )
-        for line, message in required:
-            # assertTrue, not assertIn: assertIn would print the whole justfile.
-            self.assertTrue(line in lines, f"{message} Missing line: {line}")
+        positions = []
+        for line in plain_required:
+            self.assertIn(line, plain_lines, f"plain-verify-qemu is missing: {line}")
+            positions.append(plain_lines.index(line))
+        self.assertEqual(
+            positions,
+            sorted(positions),
+            "plain-verify-qemu must initialize, verify, then exit in order",
+        )
+        verify_position, exit_position = positions[1:]
+        self.assertFalse(
+            any(
+                line.startswith("POST_BOOT_RC=")
+                for line in plain_lines[verify_position + 1:exit_position]
+            ),
+            "plain-verify-qemu must not reassign POST_BOOT_RC before exiting",
+        )
+
+        luks_lines = _recipe_body(just, "luks-verify-qemu")
+        luks_verify = (
+            'bash "scripts/verify-post-install.sh" '
+            '"{{luks-qemu-vsock-dir}}" "luks-passphrase"'
+        )
+        self.assertIn(
+            luks_verify,
+            luks_lines,
+            "luks-verify-qemu must run verify-post-install.sh alone on its "
+            "line, so set -e passes its exit code on.",
+        )
 
     def test_e2e_steps_are_not_waved_through(self):
         # A strict assertion can only gate the lane if the step running the
