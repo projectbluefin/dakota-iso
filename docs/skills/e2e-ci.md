@@ -201,7 +201,7 @@ This ensures sshd is stable before `plain-install-qemu` SSHes in.
 
 **Root cause:** `build-live-squashfs.sh` creates its WORK dir at `/var/tmp`
 by default. The squash-to-1-layer + VFS embedding writes ~12 GB of
-intermediates; `/var/tmp` on ubuntu-24.04 CI runners has ~14 GB total.
+intermediates; `/var/tmp` on GitHub-hosted Ubuntu CI runners has ~14 GB total.
 If the image grows, this overflows.
 
 **Fix:** Set `SUPERISO_TMPDIR=/var/iso-build` (119 GB). Pass it inside the `sudo`
