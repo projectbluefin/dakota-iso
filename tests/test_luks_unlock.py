@@ -572,6 +572,16 @@ class TestQemuCheckSerialEdgeCases(unittest.TestCase):
         finally:
             os.unlink(path)
 
+    def test_log_ending_mid_character_does_not_raise(self):
+        # QEMU may still be writing: the read can stop inside a multi-byte char.
+        f = tempfile.NamedTemporaryFile(mode="wb", suffix=".log", delete=False)
+        f.write(b"[  OK  ] Started gdm.service\n" + b"\xe2\x80")
+        f.close()
+        try:
+            self.assertEqual(luks_unlock.qemu_check_serial(f.name), "gdm")
+        finally:
+            os.unlink(f.name)
+
     def test_unrelated_content_returns_empty(self):
         path = self._write("[ OK ] Started NetworkManager.service\n")
         try:
