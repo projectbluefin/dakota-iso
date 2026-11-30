@@ -99,7 +99,7 @@ so their alerts are never held back.
 
 **Triggers:** Daily 03:00 UTC (`0 3 * * *`), `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`)
 **Job:** `build-and-publish` (single job, no matrix)
-**Runner:** `ubuntu-24.04`
+**Runner:** `ubuntu-26.04`
 **Runs as:** root via `sudo`
 ~~**Path triggers:** `live/**`, `scripts/**`, `.github/workflows/build-iso.yml`~~ — removed; see lessons.
 
@@ -245,7 +245,7 @@ server-side copies via rclone for local promotion. See `docs/r2-promotion.md`.
 
 **Triggers:** Monthly on the 8th, 04:00 UTC (`0 4 8 * *`), `workflow_dispatch`.
 **Matrix:** `utah` (active); `bluefin` and `bluefin-lts-hwe` retired in #228.
-**Runner:** `ubuntu-24.04`
+**Runner:** `ubuntu-26.04`
 
 This workflow uses the same bound-media producer and shipped fisherman consumer
 as Dakota. A debug-only copy of the exact production squashfs enables SSH via
@@ -697,7 +697,7 @@ mkdir /vfs-storage/vfs-layers/tmp: no space left on device
 
 **Root cause:** `build-live-squashfs.sh` creates `WORK` at `/var/tmp` by default.
 The squash-to-1-layer + VFS embedding writes ~12 GB of intermediates (`payload.oci.tar`
-~6 GB + VFS staging ~6 GB).  `/var/tmp` on GitHub ubuntu-24.04 runners sits on the
+~6 GB + VFS staging ~6 GB).  `/var/tmp` on GitHub-hosted Ubuntu runners sits on the
 root filesystem which has ~14 GB free after `jlumbroso/free-disk-space` — not enough
 if the image grows at all.
 
