@@ -741,6 +741,10 @@ plain-qemu-ssh-port := "2223"
 plain-qemu-ssh-port-installed := "2225"
 plain-qemu-vsock-dir := "/tmp/dakota-e2e-vsock-" + plain-qemu-ssh-port-installed
 
+# Graduated post-boot assertions that fail E2E lanes on regression (see
+# .github/post-boot-criteria.yml and scripts/verify-post-install.sh).
+post-boot-strict-ids := "no-installer-flatpak"
+
 # Full end-to-end test: build the ISO then run the LUKS install + boot test.
 # This is the primary integration test — mirrors .github/workflows/test-luks-install.yml.
 # Usage: just debug=1 installer_channel=dev    e2e dakota
@@ -1068,10 +1072,11 @@ luks-verify-qemu target:
     set -euo pipefail
     # Post-boot assertions (projectbluefin/dakota#651) over AF_VSOCK. Each
     # soft assertion is observability-only unless its id is in STRICT_IDS
-    # (handled inside verify-post-install.sh); the weekly graduation check only
-    # recommends promoting checks to STRICT_IDS once they pass a green bar — a
-    # human enforces. An unreachable installed system always fails (rc 2), as
-    # does missing btrfs compression (rc 1).
+    # (handled inside verify-post-install.sh); graduated checks are listed in
+    # post-boot-strict-ids (and .github/post-boot-criteria.yml). An unreachable
+    # installed system always fails (rc 2), as does missing btrfs compression
+    # (rc 1).
+    export STRICT_IDS="{{post-boot-strict-ids}}${STRICT_IDS:+ ${STRICT_IDS}}"
     bash "scripts/verify-post-install.sh" "{{luks-qemu-vsock-dir}}" "luks-passphrase"
 
 # Run Python unit tests.
@@ -1496,11 +1501,11 @@ plain-verify-qemu target:
             # Post-boot assertions (projectbluefin/dakota#651): UEFI entry +
             # Flatpak exclusion, over AF_VSOCK into the now-booted installed
             # system. Each soft assertion is observability-only unless its id
-            # is in STRICT_IDS (handled inside verify-post-install.sh); the
-            # weekly graduation check only recommends promoting checks to
-            # STRICT_IDS on a green bar — a human enforces. An unreachable
-            # installed system always fails (rc 2), as does missing btrfs
-            # compression (rc 1).
+            # is in STRICT_IDS (handled inside verify-post-install.sh);
+            # graduated checks are listed in post-boot-strict-ids (and
+            # .github/post-boot-criteria.yml). An unreachable installed system
+            # always fails (rc 2), as does missing btrfs compression (rc 1).
+            export STRICT_IDS="{{post-boot-strict-ids}}${STRICT_IDS:+ ${STRICT_IDS}}"
             POST_BOOT_RC=0
             bash "scripts/verify-post-install.sh" "{{plain-qemu-vsock-dir}}" "none" || POST_BOOT_RC=$?
             echo "quit" | $SOCAT_PREFIX socat - "UNIX-CONNECT:$MONITOR" 2>/dev/null || true

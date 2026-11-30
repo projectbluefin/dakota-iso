@@ -114,8 +114,11 @@ class TestOfflineRun(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         report = json.loads(proc.stdout)["checks"]
         self.assertTrue(report["uefi-bootcurrent"]["qualified"])
+        self.assertFalse(report["uefi-bootcurrent"]["strict"])
         self.assertTrue(report["no-installer-flatpak"]["qualified"])
+        self.assertTrue(report["no-installer-flatpak"]["strict"])
         self.assertFalse(report["luks-uuid"]["qualified"])
+        self.assertFalse(report["luks-uuid"]["strict"])
 
     def test_offline_never_opens_issues(self):
         # Offline mode measures and reports only; it must not attempt to open an
@@ -230,6 +233,51 @@ class TestIssueDedupe(unittest.TestCase):
         calls = self._stub([b"[]", b""])
         self.assertIsNone(mod.upsert_issue("o/r", self.TITLE, "body", False))
         self.assertEqual(calls[1][3:5], ["issue", "create"])
+
+
+class TestStrictFiltering(unittest.TestCase):
+    """Checks already listed in `strict:` in post-boot-criteria.yml must not
+    be re-recommended once graduated."""
+
+    def _run_main_with_results(self, results_by_check):
+        upserts = []
+        orig_list = mod.list_runs
+        orig_gather = mod.gather
+        orig_upsert = mod.upsert_issue
+        mod.list_runs = lambda repo: []
+        mod.gather = lambda checks, runs, repo: {
+            c: [(f"2026-11-{i + 1:02d}T00:00:00Z", s) for i, s in enumerate(results_by_check.get(c, []))]
+            for c in checks
+        }
+        mod.upsert_issue = lambda repo, title, body, dry_run: upserts.append((repo, title, body, dry_run))
+        try:
+            rc = mod.main(["--repo", "projectbluefin/dakota-iso"])
+        finally:
+            mod.list_runs = orig_list
+            mod.gather = orig_gather
+            mod.upsert_issue = orig_upsert
+        return rc, upserts
+
+    def test_already_strict_check_does_not_open_issue(self):
+        rc, upserts = self._run_main_with_results({
+            "uefi-bootcurrent": ["not ok"] * 3,
+            "no-installer-flatpak": ["ok"] * 3,
+            "luks-uuid": ["ok"] * 2,
+        })
+        self.assertEqual(rc, 0)
+        self.assertEqual(upserts, [])
+
+    def test_only_ungraduated_qualifying_checks_are_recommended(self):
+        rc, upserts = self._run_main_with_results({
+            "uefi-bootcurrent": ["not ok"] * 3,
+            "no-installer-flatpak": ["ok"] * 3,
+            "luks-uuid": ["ok"] * 3,
+        })
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(upserts), 1)
+        body = upserts[0][2]
+        self.assertIn("`luks-uuid`", body)
+        self.assertNotIn("`no-installer-flatpak`", body)
 
 
 if __name__ == "__main__":
