@@ -296,12 +296,23 @@ class TestJustfileWiring(unittest.TestCase):
         unreachable = text[text.rindex('could not reach installed system over SSH'):]
         self.assertIn('exit 2', unreachable)
         self.assertNotIn('STRICT_IDS', unreachable)
-        # The justfile recipes never set the strict list, so every check stays
-        # observability-only in CI; a green run still does not prove the
-        # invariants until a check graduates into STRICT_IDS.
+        # Graduated checks (currently no-installer-flatpak, #481) are exported
+        # via post-boot-strict-ids in both verify recipes; ungraduated checks
+        # stay observability-only until they pass the graduation bar.
+        just_text = JUSTFILE.read_text()
+        m = re.search(r'^post-boot-strict-ids\s*:=\s*"([^"]*)"', just_text, re.MULTILINE)
+        self.assertIsNotNone(m, 'justfile must define post-boot-strict-ids')
+        strict_ids = set(m.group(1).split())
+        self.assertIn('no-installer-flatpak', strict_ids)
+        for ungraduated in ('uefi-bootcurrent', 'luks-uuid'):
+            self.assertNotIn(ungraduated, strict_ids)
         for header in ('luks-verify-qemu target:', 'plain-verify-qemu target:'):
             body = self._recipe_body(header)
-            self.assertNotIn('STRICT_IDS=', body, header)
+            self.assertIn(
+                'export STRICT_IDS="{{post-boot-strict-ids}}${STRICT_IDS:+ ${STRICT_IDS}}"',
+                body,
+                header,
+            )
             self.assertNotIn('exit 0', body, header)
 
     def test_installed_boot_carry_over_is_opt_in(self):

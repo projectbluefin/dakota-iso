@@ -135,3 +135,45 @@ class TestStrictPostBootContract(unittest.TestCase):
         self.assertGreaterEqual(bar["required_consecutive_passes"], 1)
         self.assertLessEqual(bar["maximum_failure_rate"], 0.5)
         self.assertGreaterEqual(bar["lookback_runs"], 1)
+
+    def test_graduated_strict_ids_match_criteria_and_verify_recipes(self):
+        cfg = yaml.safe_load(CRITERIA.read_text())
+        strict_from_criteria = set(cfg.get("strict") or [])
+        self.assertTrue(
+            strict_from_criteria.issubset(set(cfg["checks"])),
+            "every strict check in post-boot-criteria.yml must be listed in checks",
+        )
+        self.assertIn("no-installer-flatpak", strict_from_criteria)
+
+        just = JUSTFILE.read_text()
+        match = re.search(
+            r'^post-boot-strict-ids\s*:=\s*"([^"]*)"', just, re.MULTILINE
+        )
+        self.assertIsNotNone(match, "justfile must define post-boot-strict-ids")
+        strict_from_just = set(match.group(1).split())
+        self.assertEqual(
+            strict_from_just,
+            strict_from_criteria,
+            "post-boot-strict-ids in justfile must match strict in .github/post-boot-criteria.yml",
+        )
+
+        export_line = (
+            'export STRICT_IDS="{{post-boot-strict-ids}}${STRICT_IDS:+ ${STRICT_IDS}}"'
+        )
+        for recipe, verify_line in (
+            (
+                "plain-verify-qemu",
+                'bash "scripts/verify-post-install.sh" "{{plain-qemu-vsock-dir}}" "none" || POST_BOOT_RC=$?',
+            ),
+            (
+                "luks-verify-qemu",
+                'bash "scripts/verify-post-install.sh" "{{luks-qemu-vsock-dir}}" "luks-passphrase"',
+            ),
+        ):
+            lines = _recipe_body(just, recipe)
+            self.assertIn(export_line, lines, f"{recipe} must export STRICT_IDS")
+            self.assertLess(
+                lines.index(export_line),
+                lines.index(verify_line),
+                f"{recipe} must export STRICT_IDS before running verify-post-install.sh",
+            )

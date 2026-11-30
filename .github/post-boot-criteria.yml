@@ -18,6 +18,12 @@ checks:
   - no-installer-flatpak
   - luks-uuid
 
+# Checks already graduated to STRICT_IDS via post-boot-strict-ids in justfile.
+# scripts/graduation-check.py still measures and reports their pass rate in
+# --json output, but excludes them from new graduation recommendations.
+strict:
+  - no-installer-flatpak
+
 graduation:
   required_consecutive_passes: 3
   maximum_failure_rate: 0.10

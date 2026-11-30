@@ -204,8 +204,9 @@ instead of only warning.
 
 ### How to graduate
 
-1. Add the id(s) above to `STRICT_IDS` in the `luks-verify-qemu` and
-   `plain-verify-qemu` justfile recipes (or export it in the E2E workflows).
+1. Add the id(s) above to `post-boot-strict-ids` in `justfile` (exported as
+   `STRICT_IDS` in `luks-verify-qemu` and `plain-verify-qemu`) and to `strict`
+   in `.github/post-boot-criteria.yml`.
 2. Open a PR; CI now fails a regression in that check.
 3. Close this issue once merged.
 
@@ -268,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = load_criteria()
     checks = cfg["checks"]
+    strict = set(cfg.get("strict") or [])
     bar = Bar.from_config(cfg)
 
     if args.runs:
@@ -285,8 +287,15 @@ def main(argv: list[str] | None = None) -> int:
     for cid in checks:
         seq = [s for _, s in results[cid]]
         ok, failures, total, detail = evaluate(seq, bar)
-        report[cid] = {"runs": total, "failures": failures, "qualified": ok, "detail": detail}
-        if ok:
+        is_strict = cid in strict
+        report[cid] = {
+            "runs": total,
+            "failures": failures,
+            "qualified": ok,
+            "strict": is_strict,
+            "detail": detail,
+        }
+        if ok and not is_strict:
             qualified.append((cid, failures, total, detail))
 
     if args.json:
@@ -294,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not qualified:
-        print("No post-boot assertion has graduated yet. Nothing to report.")
+        print("No ungraduated post-boot assertion has qualified yet. Nothing to report.")
     elif not args.runs:
         # Offline mode measures and reports only; opening an issue needs a
         # repo and gh. The --json report above already surfaced the gradation.

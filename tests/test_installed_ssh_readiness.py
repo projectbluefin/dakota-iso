@@ -10,7 +10,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/verify-post-install.sh"
 
 
 def run_gate(tmp_path, message, status, ready_after=999, mount="btrfs rw,compress=zstd:1",
-             extra_env=None, with_key=True):
+             extra_env=None, with_key=True, flatpak_out="", flatpak_rc=0):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     transport = bin_dir / "ssh"
@@ -29,7 +29,10 @@ case "${!#}" in
     *findmnt*) echo "$MOUNT" ;;
     *cmdline*) echo 'root=LABEL=root rootflags=compress=zstd:1' ;;
     *efibootmgr*) exit 1 ;;
-    *flatpak*) exit 0 ;;
+    *flatpak*)
+        [[ -n "${STUB_FLATPAK_OUT:-}" ]] && printf '%s\\n' "$STUB_FLATPAK_OUT"
+        exit "${STUB_FLATPAK_RC:-0}"
+        ;;
 esac
 ''')
     transport.chmod(0o755)
@@ -51,6 +54,7 @@ esac
         "COUNT": str(tmp_path / "count"), "READY_AFTER": str(ready_after),
         "ERROR_MESSAGE": message, "ERROR_STATUS": str(status), "MOUNT": mount,
         "TMPDIR": str(tmp_path), "STRICT_IDS": "",
+        "STUB_FLATPAK_OUT": flatpak_out, "STUB_FLATPAK_RC": str(flatpak_rc),
         "ARGS_LOG": str(tmp_path / "ssh-args"),
     }
     env.update(extra_env or {})
@@ -121,3 +125,36 @@ def test_unwritable_tmpdir_fails_immediately_without_ssh(tmp_path):
     assert attempts == 0
     assert "Cannot create temporary file" in result.stderr
     assert "could not reach installed system" not in result.stderr
+
+
+def test_strict_no_installer_flatpak_fails_when_leaked(tmp_path):
+    result, _ = run_gate(
+        tmp_path, "", 255, ready_after=1,
+        flatpak_out="Bootc Installer\torg.bootcinstaller.Installer\t1.0\tstable\tflathub",
+        extra_env={"STRICT_IDS": "no-installer-flatpak"},
+    )
+    assert result.returncode == 1
+    assert "not ok - no-installer-flatpak" in result.stdout
+    assert "Post-boot assertion 'no-installer-flatpak' failed (non-blocking)" not in result.stdout
+
+
+def test_strict_no_installer_flatpak_fails_on_flatpak_error(tmp_path):
+    result, _ = run_gate(
+        tmp_path, "", 255, ready_after=1,
+        flatpak_rc=1, flatpak_out="flatpak: command not found",
+        extra_env={"STRICT_IDS": "no-installer-flatpak"},
+    )
+    assert result.returncode == 1
+    assert "not ok - no-installer-flatpak" in result.stdout
+
+
+def test_strict_no_installer_flatpak_keeps_ungraduated_checks_non_blocking(tmp_path):
+    result, _ = run_gate(
+        tmp_path, "", 255, ready_after=1,
+        flatpak_out="Firefox\torg.mozilla.firefox\t130\tstable\tflathub",
+        extra_env={"STRICT_IDS": "no-installer-flatpak"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "not ok - uefi-bootcurrent" in result.stdout
+    assert "Post-boot assertion 'uefi-bootcurrent' failed (non-blocking)" in result.stdout
+    assert "ok - no-installer-flatpak" in result.stdout
