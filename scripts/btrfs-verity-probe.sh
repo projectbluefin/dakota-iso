@@ -5,6 +5,14 @@
 # Never disables verity: any failure exits non-zero.
 set -euo pipefail
 
+DROP_CACHES="${DROP_CACHES:-/proc/sys/vm/drop_caches}"
+
+corruption_count() {
+    local log
+    log=$(dmesg) || { echo "FAIL: cannot read the kernel log; run as root" >&2; return 1; }
+    grep -c 'FILE CORRUPTED' <<<"$log" || true
+}
+
 dir="${1:-}"
 [[ -n "$dir" && -d "$dir" ]] || { echo "usage: $0 <dir-on-btrfs>" >&2; exit 2; }
 
@@ -21,19 +29,21 @@ echo "options: $opts"
 work=$(mktemp -d "$dir/.verity-probe.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 f="$work/probe.bin"
-# Compressible data larger than one folio.
-head -c 8388608 /dev/zero | tr "\0" "A" > "$f"
+# Compressible, but no two 4 KiB blocks are identical: with uniform data a stale
+# page can hash to the expected value and hide the bug. 8 bytes x 1048576 = 8 MiB.
+seq -w 1 1048576 > "$f"
 sync
-mark=$(dmesg | grep -c 'FILE CORRUPTED' || true)
+mark=$(corruption_count) || exit 1
 
 fsverity enable --hash-alg=sha256 "$f" || { echo "FAIL: fsverity enable" >&2; exit 1; }
 digest=$(fsverity measure "$f")
 echo "measure: $digest"
 # Drop caches so the read goes through verification, then read it all.
-echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || echo "WARN: cannot drop caches (not root)" >&2
+# Without this the read is served from the page cache and verifies nothing.
+{ echo 3 > "$DROP_CACHES"; } 2>/dev/null || { echo "FAIL: cannot drop caches; run as root" >&2; exit 1; }
 cat "$f" > /dev/null
 
-after=$(dmesg | grep -c 'FILE CORRUPTED' || true)
+after=$(corruption_count) || exit 1
 if (( after > mark )); then
     echo "FAIL: kernel logged fs-verity 'FILE CORRUPTED' during read (kernel lacks 254e15591ee4?)" >&2
     exit 1

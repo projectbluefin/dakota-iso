@@ -14,6 +14,7 @@ Agent entry point for `projectbluefin/dakota-iso`. Load only the skill(s) that m
 | Know when to stop and ask a human | [`docs/skills/human-gates.md`](skills/human-gates.md) |
 | **QA and testing** | |
 | Run any E2E test, verify a build, or make a verification claim | [`docs/skills/qa-policy.md`](skills/qa-policy.md) |
+| Qualify the btrfs seed/migrate installer (#395) | [`docs/btrfs-seed-qualification.md`](btrfs-seed-qualification.md) |
 | **Building ISOs** | |
 | Build ISOs locally, disk space, BTRFS/XFS quirks | [`docs/build.md`](build.md) |
 | Unified nvidia ISO — size, compression, composefs vs non-composefs variants | [`docs/build.md`](build.md) |
