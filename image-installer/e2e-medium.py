@@ -125,7 +125,9 @@ def unit_for(script: str, name: str, after: str) -> str:
         f"After={after}\n"
         "[Service]\n"
         "Type=oneshot\n"
-        "StandardOutput=tty\nStandardError=tty\nTTYPath=/dev/ttyS0\n"
+        # The console, not /dev/ttyS0: serial-getty's vhangup() on ttyS0 cuts off every
+        # other writer there, which silently killed the install script mid-install.
+        "StandardOutput=journal+console\nStandardError=journal+console\n"
         f"ExecStart=/usr/bin/bash -c 'echo {encoded} | base64 -d > /run/e2e-{name}.sh && exec bash /run/e2e-{name}.sh'\n"
         "[Install]\n"
         "WantedBy=multi-user.target\n"
@@ -139,7 +141,7 @@ def credential(name: str, value: str) -> list[str]:
 
 EMERGENCY_UNIT = (
     "[Unit]\nDescription=E2E emergency report\nDefaultDependencies=no\n"
-    "[Service]\nType=oneshot\nStandardOutput=tty\nTTYPath=/dev/ttyS0\n"
+    "[Service]\nType=oneshot\nStandardOutput=journal+console\n"
     "ExecStart=/usr/bin/bash -c 'echo E2E_EMERGENCY; systemctl --failed --no-legend; "
     "journalctl -b -p err --no-pager | tail -n 40'\n"
 )

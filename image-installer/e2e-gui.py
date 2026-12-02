@@ -498,6 +498,13 @@ class Harness:
                 return nodes
             time.sleep(5)
         self.shot(f"fail-no-{slug(app)}", f"FAILURE: {app} never showed a window")
+        log("  accessibility diagnostics:\n" + self.run(
+            f"id; echo DBUS=$DBUS_SESSION_BUS_ADDRESS; ls -l /run/user/$(id -u)/; "
+            f"echo '== snapshot {app}'; timeout 60 python3 /run/e2e-atspi.py snapshot {app} 2>&1 | head -c 3000; echo; "
+            "echo '== a11y bus'; busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress 2>&1; "
+            "busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled 2>&1; "
+            "echo '== processes'; ps -o pid,args -u $(id -u) | grep -iE 'setup|at-spi|gnome-shell' | grep -v grep",
+            user=user, timeout=120))
         raise Fail(f"{app} never showed a window for {user}")
 
     # ── stage 1: live session and gnome-setup ──
