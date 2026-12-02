@@ -14,7 +14,9 @@ name: Build, test and publish the Dakota installer ISO (gnome-setup)
 #   3. E2E (image-installer/e2e-medium.py): boot it as a USB stick with a TPM,
 #      run gnome-setup's install steps (systemd-sysinstall, post-install,
 #      recovery key), then boot the installed disk alone and check the root,
-#      fs-verity, the Flatpaks and the display manager;
+#      fs-verity, the Flatpaks and the display manager; then the same as a
+#      user (image-installer/e2e-gui.py): gnome-setup's windows, Reboot, TPM
+#      unlock, gnome-initial-setup, first login, a bundled app, screenshots;
 #   4. only then sign the checksum keylessly and upload, rotating three
 #      backups. Secure Boot must be off until a signed chain is on the medium.
 #
@@ -76,6 +78,7 @@ jobs:
           df -h / /mnt
 
       - name: Build the installer ISO
+        id: build
         timeout-minutes: 120
         run: |
           set -euo pipefail
@@ -94,7 +97,20 @@ jobs:
             --work "$WORK/e2e-usb" --boot-as usb \
             --flatpaks "$(cat output/dakota-installer.flatpak-apps)"
 
-      - name: Upload E2E logs
+      # The same install as a person does it: gnome-setup's windows clicked
+      # through (pointer and keys from QEMU, AT-SPI to read the screen), Reboot,
+      # TPM unlock, gnome-initial-setup, first login, a bundled app opened.
+      # Runs even when the scripted E2E failed, for its screenshots.
+      - name: E2E — as a user (gnome-setup windows, first boot, first login)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 100
+        run: |
+          set -euo pipefail
+          sudo python3 image-installer/e2e-gui.py --iso output/dakota-installer.iso \
+            --work "$WORK/e2e-gui" --boot-as usb \
+            --flatpaks "$(cat output/dakota-installer.flatpak-apps)"
+
+      - name: Upload E2E logs and screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -102,6 +118,10 @@ jobs:
           path: |
             /mnt/dakota-installer/e2e-usb/*.log
             /mnt/dakota-installer/e2e-usb/results.json
+            /mnt/dakota-installer/e2e-gui/*.log
+            /mnt/dakota-installer/e2e-gui/*.json
+            /mnt/dakota-installer/e2e-gui/*.txt
+            /mnt/dakota-installer/e2e-gui/screenshots/
           if-no-files-found: ignore
           retention-days: 14
 
