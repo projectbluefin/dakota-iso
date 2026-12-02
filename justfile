@@ -27,7 +27,7 @@ luks-passphrase := "testpassphrase"
 
 # Squashfs compression preset:
 #   fast    (default) — zstd level 3,  128K blocks — quick local builds/CI
-#   release           — zstd level 15, 1M blocks   — ~20% smaller, ~5× slower
+#   release           — zstd level 19, 1M blocks   — ~20% smaller, ~5× slower
 # Example: just compression=release iso-sd-boot dakota
 compression := "fast"
 
