@@ -21,7 +21,7 @@
 #          localhost/dakota-nvidia-live:latest \
 #          /out/dakota-nvidia.rootfs.sfs \
 #          /out/dakota-nvidia-boot.tar
-#    SUPERISO_COMPRESSION=release gives zstd-15; without it the squashfs is
+#    SUPERISO_COMPRESSION=release gives zstd-19; without it the squashfs is
 #    zstd-3 and the ISO about 0.7 GB larger. SUPERISO_TMPDIR is the scratch
 #    directory and must already exist (default: /var/tmp). Pass both inside
 #    the sudo command: sudo-rs (ubuntu-26.04) drops the step environment.
@@ -178,7 +178,7 @@ if [[ -n "${OCI_IMAGE}" ]]; then
 fi
 
 SFS_LEVEL=3; SFS_BLOCK=131072
-[[ "${SUPERISO_COMPRESSION:-}" == "release" ]] && { SFS_LEVEL=15; SFS_BLOCK=1048576; }
+[[ "${SUPERISO_COMPRESSION:-}" == "release" ]] && { SFS_LEVEL=19; SFS_BLOCK=1048576; }
 
 echo ">>> [live-squashfs] mksquashfs -> ${OUTPUT_SFS} (zstd-${SFS_LEVEL}) ..."
 mkdir -p "$(dirname "${OUTPUT_SFS}")"
