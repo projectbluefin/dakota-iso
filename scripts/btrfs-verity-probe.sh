@@ -6,6 +6,12 @@
 set -euo pipefail
 
 DROP_CACHES="${DROP_CACHES:-/proc/sys/vm/drop_caches}"
+# Dakota ships no fsverity binary; the ioctl helper next to this script stands in.
+if command -v fsverity >/dev/null; then
+    fsverity=(fsverity)
+else
+    fsverity=(python3 "$(dirname "${BASH_SOURCE[0]}")/fsverity.py")
+fi
 
 corruption_count() {
     local log
@@ -35,13 +41,18 @@ seq -w 1 1048576 > "$f"
 sync
 mark=$(corruption_count) || exit 1
 
-fsverity enable --hash-alg=sha256 "$f" || { echo "FAIL: fsverity enable" >&2; exit 1; }
-digest=$(fsverity measure "$f")
+"${fsverity[@]}" enable --hash-alg=sha256 "$f" || { echo "FAIL: fsverity enable" >&2; exit 1; }
+digest=$("${fsverity[@]}" measure "$f")
 echo "measure: $digest"
 # Drop caches so the read goes through verification, then read it all.
 # Without this the read is served from the page cache and verifies nothing.
+# The kernel rate-limits fs-verity messages (10 per 5 s): wait out a window
+# an earlier read may have opened, so this read's first error is logged.
+sleep "${VERITY_LOG_WAIT:-6}"
 { echo 3 > "$DROP_CACHES"; } 2>/dev/null || { echo "FAIL: cannot drop caches; run as root" >&2; exit 1; }
-cat "$f" > /dev/null
+# Read in 4 KiB blocks: large reads can hide the bug. On Dakota's 7.3.7 kernel
+# `cat` and `dd bs=1M` logged nothing while `dd bs=4k` and sha256sum logged errors.
+dd if="$f" of=/dev/null bs=4k status=none || { echo "FAIL: read error on the fs-verity file" >&2; exit 1; }
 
 after=$(corruption_count) || exit 1
 if (( after > mark )); then

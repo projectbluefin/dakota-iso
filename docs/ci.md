@@ -38,6 +38,7 @@ gh workflow run build-iso.yml --ref main
 | LUKS E2E Test | `test-luks-install.yml` | Push to main (docs ignored), weekly Mon 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | Plain Install E2E | `test-plain-install.yml` | Push to main (docs ignored), merge queue (stable leg only), PRs (the `Plain E2E gate` check only), weekly Tue 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | GUI Installer E2E | `scheduled-gui-installer.yml` | Weekly Wed 04:00 UTC, `workflow_dispatch` |
+| Btrfs seed fs-verity qualification | `btrfs-seed-verity.yml` | `workflow_dispatch` only (`image_ref`, default `dakota:testing`) — non-publishing gate 1 of #395 |
 | ShellCheck Lint + Pinned fetches | `lint.yml` | PRs to main, push to main |
 | Python Unit Tests | `test.yml` | PRs to main, push to main |
 | R2 Download Stats | `r2-download-stats.yml` | Daily 06:00 UTC, `workflow_dispatch` — counts public ISO downloads from R2 Data Access Logs; needs `CF_OBSERVABILITY_TOKEN` secret |
@@ -406,6 +407,25 @@ installer over the live user's AT-SPI bus, patches the installed boot entries
 for serial verification, and boots the target disk. It always uploads serial
 logs, screenshots, AT-SPI diagnostics, and guest installer logs. Its token has
 only `contents: read` and `packages: read` permissions.
+
+## btrfs-seed-verity.yml
+
+**Trigger:** `workflow_dispatch` only. **Timeout:** 60 minutes. **Publishes:** nothing
+(the serial log is the only artifact).
+
+Gate 1 of the btrfs seed/migrate installer qualification (#395). It verifies the
+`image_ref` cosign signature with `scripts/verify-image-signature.sh`, then runs
+`sudo scripts/btrfs-seed-verity-qemu.sh <pinned ref>`: QEMU boots that image's own
+kernel with the image as a read-only 9p root and checks fs-verity on a btrfs seed,
+its zram sprout, after migration and on the target alone. Root's podman storage is
+bind-mounted onto `/mnt` because the image unpacks to ~10 GB. The job summary lists
+each stage and the verdict.
+
+A red run on a kernel without Linux `254e15591ee4` is the expected answer ("not
+qualified"), not a broken workflow; that is why it has no schedule and is not in
+`ci-alert.yml`. Dispatch it when Dakota ships a candidate kernel. The local
+equivalent is `just btrfs-seed-verity-qemu [image]`. Details and the latest result:
+[`btrfs-seed-qualification.md`](btrfs-seed-qualification.md).
 
 ## Adding a new workflow
 

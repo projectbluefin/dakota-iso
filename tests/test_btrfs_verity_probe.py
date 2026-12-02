@@ -31,7 +31,7 @@ def run(fstype="btrfs", opts="rw,compress=zstd:1", enable_rc=0, corrupt=False, d
             p.write_text(body)
             p.chmod(0o755)
         env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "STATE": str(t / "state"),
-               "DROP_CACHES": str(t / "drop_caches")}
+               "DROP_CACHES": str(t / "drop_caches"), "VERITY_LOG_WAIT": "0"}
         return subprocess.run([str(SCRIPT), str(target)], env=env, capture_output=True, text=True)
 
 
