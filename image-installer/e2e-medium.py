@@ -122,6 +122,26 @@ def credential(name: str, value: str) -> list[str]:
     return ["-smbios", f"type=11,value=io.systemd.credential.binary:{name}={data}"]
 
 
+EMERGENCY_UNIT = (
+    "[Unit]\nDescription=E2E emergency report\nDefaultDependencies=no\n"
+    "[Service]\nType=oneshot\nStandardOutput=tty\nTTYPath=/dev/ttyS0\n"
+    "ExecStart=/usr/bin/bash -c 'echo E2E_EMERGENCY; systemctl --failed --no-legend; "
+    "journalctl -b -p err --no-pager | tail -n 40'\n"
+)
+
+
+def unit_credentials(name: str, unit: str, target: str) -> list[str]:
+    """A unit for the guest, and what starts it: systemd-debug-generator writes
+    credential units but ignores their [Install] sections, so a drop-in on the
+    target pulls it in (as projectbluefin/dakota scripts/iso_smoke_boot.py does)."""
+    return [
+        *credential(f"systemd.extra-unit.{name}.service", unit),
+        *credential(f"systemd.unit-dropin.{target}", f"[Unit]\nWants={name}.service\n"),
+        *credential("systemd.extra-unit.e2e-emergency.service", EMERGENCY_UNIT),
+        *credential("systemd.unit-dropin.emergency.target", "[Unit]\nWants=e2e-emergency.service\n"),
+    ]
+
+
 def firmware() -> tuple[str, str]:
     for code, varstore in FIRMWARE:
         if Path(code).exists() and Path(varstore).exists():
@@ -230,9 +250,9 @@ def main() -> int:
                             "echo E2E_INSTALL_OK\nsystemctl poweroff --no-block\n", "live", "dakota-live-ready.service")
         print(f"=== Stage 1: live boot from {args.boot_as} and install", flush=True)
         start = time.time()
-        vm = qemu(args, work, medium + disk, credential("systemd.extra-unit.e2e-install.service", unit), log, sock)
+        vm = qemu(args, work, medium + disk, unit_credentials("e2e-install", unit, "multi-user.target"), log, sock)
         ok = wait_for(log, vm, {"E2E_INSTALL_OK": True, "E2E_INSTALL_FAILED": False,
-                                "emergency mode": False, "Kernel panic": False}, args.live_timeout)
+                                "E2E_EMERGENCY": False, "Kernel panic": False}, args.live_timeout)
         stop(vm)
         results["install"] = f"{'pass' if ok else 'fail'} ({int(time.time() - start)} s)"
         if not ok or args.live_only:
@@ -249,9 +269,9 @@ def main() -> int:
         start = time.time()
         disk = ["-drive", f"if=none,id=target,format=raw,file={target}",
                 "-device", f"virtio-blk-pci,drive=target,serial={TARGET_SERIAL},bootindex=1"]
-        vm = qemu(args, work, disk, credential("systemd.extra-unit.e2e-check.service", unit), log, sock)
+        vm = qemu(args, work, disk, unit_credentials("e2e-check", unit, "graphical.target"), log, sock)
         ok = wait_for(log, vm, {"E2E_INSTALLED_OK": True, "E2E_INSTALLED_FAILED": False,
-                                "emergency mode": False, "Please enter": False, "Kernel panic": False},
+                                "E2E_EMERGENCY": False, "Kernel panic": False},
                       args.installed_timeout)
         stop(vm)
         results["installed-boot"] = f"{'pass' if ok else 'fail'} ({int(time.time() - start)} s)"
