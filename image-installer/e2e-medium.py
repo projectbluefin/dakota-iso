@@ -50,15 +50,18 @@ TARGET_SERIAL = "e2e-target"
 INSTALL_SCRIPT = r"""#!/usr/bin/bash
 set -euo pipefail
 say() { echo "E2E: $*"; }
-trap 'echo "E2E_INSTALL_FAILED line $LINENO"' ERR
+trap 'echo "E2E_INSTALL_FAILED line $LINENO"; journalctl -b --no-pager -o cat | grep -iE "repart|sysinstall|dakota" | tail -n 80' ERR
 target="$(realpath /dev/disk/by-id/virtio-%(serial)s)"
-say "target ${target}"
+# gnome-setup names the confirmed disk by its sequence number, and the
+# Dakota repart rejects any other spelling of the target.
+node="/dev/disk/by-diskseq/$(cat "/sys/class/block/${target#/dev/}/diskseq")"
+say "target ${target} (${node})"
 for _ in $(seq 120); do [[ -S /run/dakota-live/sysinstall.sock ]] && break; sleep 1; done
 say "definitions:"; for f in /run/dakota-live/repart.d/*.conf; do say "$f: $(tr '\n' ' ' <"$f")"; done
 say "medium root: $(findmnt -nro SOURCE,FSTYPE /sysroot)"
 start=$(date +%%s)
 varlinkctl call --more --timeout=infinity /run/dakota-live/sysinstall.sock io.systemd.SysInstall.Run \
-    "{\"node\":\"${target}\",\"definitions\":[\"/run/dakota-live/repart.d\"],\"erase\":true}" | tail -n 3
+    "{\"node\":\"${node}\",\"definitions\":[\"/run/dakota-live/repart.d\"],\"erase\":true}" | tail -n 3
 say "sysinstall done in $(( $(date +%%s) - start )) s"
 unit="dakota-sysinstall-post@$(systemd-escape --path "${target}").service"
 systemctl start "${unit}" || { journalctl -u "${unit}" --no-pager | tail -n 60; exit 1; }

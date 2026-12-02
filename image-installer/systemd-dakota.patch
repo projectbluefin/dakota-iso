@@ -252,10 +252,10 @@ diff --git a/src/repart/repart.c b/src/repart/repart.c
                                  return log_error_errno(r, "Failed to make loopback device of future partition %" PRIu64 ": %m", p->partno);
                          if (r >= 0) {
                                  t->loop = TAKE_PTR(d);
-@@ -12766,6 +12770,168 @@
+@@ -12766,6 +12770,208 @@
          return 0;
  }
-
+ 
 +#define DAKOTA_RUN_DIR "dakota-live"
 +#define DAKOTA_DEFINITIONS "/run/" DAKOTA_RUN_DIR "/repart.d"
 +#define DAKOTA_RECEIPT "installed-disk"
@@ -390,6 +390,36 @@ diff --git a/src/repart/repart.c b/src/repart/repart.c
 +#endif
 +}
 +
++#define DAKOTA_ROOT_SOURCE "/sysroot"
++#define DAKOTA_ESP_SOURCE "/run/" DAKOTA_RUN_DIR "/esp"
++
++/* A read-only (EROFS) medium root cannot be block-copied into a writable system: the definitions
++ * then format the partition and copy the files of a mount of the running medium instead. Only the
++ * medium's root at /sysroot and its ESP mounted at /run/dakota-live/esp are accepted, each as the
++ * single CopyFiles= line into the new filesystem's top. */
++static int dakota_verify_copy_files(const Partition *p, bool esp, dev_t root, dev_t medium) {
++        const char *expected = esp ? DAKOTA_ESP_SOURCE : DAKOTA_ROOT_SOURCE;
++        dev_t devno, disk;
++        int r;
++
++        if (!p->format || p->n_copy_files != 1 || p->copy_blocks_path || p->copy_blocks_auto ||
++            !strv_isempty(p->make_directories) || p->suppressing_supplement || arg_copy_source)
++                return -EINVAL;
++        if (!path_equal(p->copy_files[0].source, expected) || !path_equal(p->copy_files[0].target, "/"))
++                return -EPERM;
++
++        r = find_backing_devno(expected, /* root= */ NULL, &devno);
++        if (r < 0)
++                return r;
++        if (!esp)
++                return devno == root ? 0 : -EPERM;
++
++        r = block_get_whole_disk(devno, &disk);
++        if (r < 0)
++                return r;
++        return r > 0 && disk == medium && devno != root ? 0 : -EPERM;
++}
++
 +static int dakota_verify_sources(Context *context, dev_t root, dev_t medium) {
 +        unsigned n_esp = 0;
 +
@@ -400,14 +430,24 @@ diff --git a/src/repart/repart.c b/src/repart/repart.c
 +                struct stat st;
 +                dev_t disk;
 +                bool esp = p->type.designator == PARTITION_ESP;
++                int r;
 +
-+                if (p->copy_blocks_fd < 0 || p->dropped || partition_defer(context, p))
++                if (p->dropped || partition_defer(context, p))
++                        return -EINVAL;
++                if (p->copy_blocks_fd < 0) {
++                        r = dakota_verify_copy_files(p, esp, root, medium);
++                        if (r < 0)
++                                return r;
++                        n_esp += esp;
++                        continue;
++                }
++                if (p->n_copy_files > 0 || p->format)
 +                        return -EINVAL;
 +                if (fstat(p->copy_blocks_fd, &st) < 0)
 +                        return -errno;
 +                if (!S_ISBLK(st.st_mode))
 +                        return -ENOTBLK;
-+                int r = block_get_whole_disk(st.st_rdev, &disk);
++                r = block_get_whole_disk(st.st_rdev, &disk);
 +                if (r < 0)
 +                        return r;
 +                if (r == 0 || disk != medium || esp == (st.st_rdev == root))
@@ -419,9 +459,9 @@ diff --git a/src/repart/repart.c b/src/repart/repart.c
 +}
 +
  static JSON_DISPATCH_ENUM_DEFINE(json_dispatch_empty_mode, EmptyMode, empty_mode_from_string);
-
+ 
  typedef struct RunParameters {
-@@ -12818,6 +12984,34 @@
+@@ -12818,6 +13024,34 @@
          if (!p.node && !p.dry_run)
                  return sd_varlink_error_invalid_parameter_name(link, "dryRun");
 
@@ -456,7 +496,7 @@ diff --git a/src/repart/repart.c b/src/repart/repart.c
          _cleanup_(context_freep) Context* context = NULL;
          context = context_new(
                          p.definitions,
-@@ -12827,8 +13021,9 @@
+@@ -12827,8 +13061,9 @@
          if (!context)
                  return log_oom();
 
@@ -468,7 +508,7 @@ diff --git a/src/repart/repart.c b/src/repart/repart.c
 
          if (FLAGS_SET(flags, SD_VARLINK_METHOD_MORE))
                  context->link = sd_varlink_ref(link);
-@@ -12841,10 +13036,22 @@
+@@ -12841,10 +13076,22 @@
          if (r < 0)
                  return r;
 
@@ -494,7 +534,7 @@ diff --git a/src/repart/repart.c b/src/repart/repart.c
 
                  r = context_load_partition_table(context);
                  if (r == -EHWPOISON)
-@@ -12922,6 +13129,12 @@
+@@ -12922,6 +13169,12 @@
          if (r < 0)
                  return r;
 
@@ -507,7 +547,7 @@ diff --git a/src/repart/repart.c b/src/repart/repart.c
          if (p.dry_run) {
                  uint64_t minimal_size;
 
-@@ -12947,6 +13160,27 @@
+@@ -12947,6 +13200,27 @@
                                                               "partitionCount", SD_JSON_BUILD_UNSIGNED(n_partitions)));
          }
 
@@ -535,7 +575,7 @@ diff --git a/src/repart/repart.c b/src/repart/repart.c
          r = context_write_partition_table(context);
          if (r < 0)
                  return r;
-@@ -12955,7 +13189,33 @@
+@@ -12955,7 +13229,33 @@
          if (r < 0)
                  return r;
 
