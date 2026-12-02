@@ -159,10 +159,13 @@ Type=root
 Label=dakota-live
 CopyBlocks=/work/root.erofs
 EOF
-touch "${work}/medium.iso"
-podman run --rm --privileged --network=none -v "${work}:/work" -e "SOURCE_DATE_EPOCH=${EPOCH}" \
+# --empty=create makes the file; outside a booted system repart logs only
+# with SYSTEMD_LOG_TARGET=console. --offline=no: the vfat is filled through a
+# loop mount, as the image has no mtools for an offline copy.
+podman run --rm --privileged --network=none -v /dev:/dev -v "${work}:/work" \
+    -e "SOURCE_DATE_EPOCH=${EPOCH}" -e SYSTEMD_LOG_TARGET=console \
     --entrypoint /usr/bin/systemd-repart "${IMAGE}" \
-    --empty=create --size=auto --dry-run=no --offline=yes \
+    --empty=create --size=auto --dry-run=no --offline=no \
     --definitions=/work/repart.d --el-torito=yes --el-torito-volume=DAKOTA_LIVE \
     --json=pretty /work/medium.iso >"${work}/repart.json"
 mv -T -- "${work}/medium.iso" "${OUT}"
