@@ -60,8 +60,20 @@ for _ in $(seq 120); do [[ -S /run/dakota-live/sysinstall.sock ]] && break; slee
 say "definitions:"; for f in /run/dakota-live/repart.d/*.conf; do say "$f: $(tr '\n' ' ' <"$f")"; done
 say "medium root: $(findmnt -nro SOURCE,FSTYPE /sysroot)"
 start=$(date +%%s)
+# Every two minutes: what the installer is doing (its journal, its processes, the target).
+(
+    while sleep 120; do
+        say "progress at $(( $(date +%%s) - start )) s:"
+        journalctl -b --no-pager -o short-monotonic --since=-125s | grep -iE "repart|sysinstall|cryptsetup|btrfs|dm-" | tail -n 15
+        ps -eo pid,etime,stat,wchan:24,args | grep -E "systemd-(repart|sysinstall)|mkfs|cryptsetup" | grep -v grep
+        lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS "${target}" | sed 's/^/  /'
+    done
+) &
+watcher=$!
 varlinkctl call --more --timeout=infinity /run/dakota-live/sysinstall.sock io.systemd.SysInstall.Run \
-    "{\"node\":\"${node}\",\"definitions\":[\"/run/dakota-live/repart.d\"],\"erase\":true}" | tail -n 3
+    "{\"node\":\"${node}\",\"definitions\":[\"/run/dakota-live/repart.d\"],\"erase\":true}" \
+    | tr -d '\n' | sed 's/}{/}\n{/g; s/$/\n/' | awk '{ n++; if (n %% 25 == 1) print "E2E: reply " $0; last = $0 } END { print "E2E: last reply " last }'
+kill "${watcher}" 2>/dev/null || true
 say "sysinstall done in $(( $(date +%%s) - start )) s"
 unit="dakota-sysinstall-post@$(systemd-escape --path "${target}").service"
 systemctl start "${unit}" || { journalctl -u "${unit}" --no-pager | tail -n 60; exit 1; }

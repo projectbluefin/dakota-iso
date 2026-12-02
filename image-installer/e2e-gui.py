@@ -551,6 +551,7 @@ class Harness:
             limit = 3600 if page == "progress" else (90 if page == "unknown" else 180)
             if now - since > limit:
                 self.shot(f"fail-stuck-{page}", f"FAILURE: gnome-setup stuck on the {page} page")
+                log(self.run("journalctl -b --no-pager -o short-monotonic | grep -iE 'repart|sysinstall|setup' | tail -n 60"))
                 raise Fail(f"gnome-setup stuck on the {page} page for {int(now - since)} s")
             if page == "failure":
                 log(self.run("journalctl -b --no-pager -o cat | grep -iE 'repart|sysinstall|dakota' | tail -n 80"))
@@ -600,6 +601,9 @@ class Harness:
                 if now - last_progress_shot > 300:
                     last_progress_shot = now
                     self.shot("setup-progress", "Installation in progress")
+                    log(self.run("journalctl -b --no-pager -o short-monotonic --since=-305s "
+                                 "| grep -iE 'repart|sysinstall|cryptsetup|btrfs' | tail -n 15; "
+                                 "ps -eo etime,stat,wchan:24,args | grep -E 'systemd-(repart|sysinstall)' | grep -v grep"))
             elif page == "recovery-key":
                 key = next((canon(n["name"] or n["text"]) for n in nodes
                             if KEY_RE.fullmatch(canon(n["name"] or n["text"]))), None)
