@@ -162,6 +162,28 @@ experimental-raw-medium out="output/dakota-raw.img":
     just experimental-raw-container
     bash image-installer/build-raw-image.sh localhost/dakota-gnome-setup-live {{quote(out)}} "$(cat dakota/payload_ref)"
 
+# Build the Dakota gnome-setup installer ISO: the raw medium above, the
+# offline Flatpak set baked into its /var, and the root packed as EROFS (LZMA)
+# with an El Torito catalog (image-installer/build-erofs-medium.sh).
+# Output: output/dakota-installer.iso
+installer-iso work="/var/tmp/dakota-installer":
+    #!/usr/bin/bash
+    set -euo pipefail
+    (( EUID == 0 )) || { echo "Run with sudo just installer-iso from a terminal." >&2; exit 1; }
+    work={{quote(work)}}
+    rm -rf "${work}" output/dakota-installer.iso
+    mkdir -p "${work}/var/lib/flatpak" output
+    just experimental-raw-medium "${work}/dakota-raw.img"
+    ref=$(scripts/verify-image-signature.sh "$(cat dakota/payload_ref)")
+    podman run --rm --privileged --network=host \
+        -v "${work}/var/lib/flatpak:/var/lib/flatpak" \
+        -v "$PWD/live/src:/src:ro" -v "$PWD/live/src/flatpaks:/tmp/flatpaks-list:ro" \
+        -e INSTALLER_CHANNEL=none -e TARGET=dakota-nvidia "${ref}" bash /src/install-flatpaks.sh
+    flatpak_apps="$(ls "${work}/var/lib/flatpak/app" | wc -l)"
+    echo "${flatpak_apps}" > output/dakota-installer.flatpak-apps
+    bash image-installer/build-erofs-medium.sh "${work}/dakota-raw.img" "${work}/var" output/dakota-installer.iso
+    rm -rf "${work}"
+
 experimental-raw-container:
     #!/usr/bin/bash
     set -euo pipefail

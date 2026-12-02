@@ -101,31 +101,49 @@ finally:
 PY
 
 root_dev="/dev/mapper/${mapper}"
-[[ "$(blkid -p -s TYPE -o value -- "${root_dev}")" == ext4 ]] || fail "expected ext4 inside the LUKS root"
+# ext4: a block copy of the medium root. btrfs: a new filesystem that
+# systemd-repart filled from an EROFS medium root (CopyFiles=), so its UUID is
+# already new and it already spans the partition.
+root_fs="$(blkid -p -s TYPE -o value -- "${root_dev}")"
+[[ "${root_fs}" == ext4 || "${root_fs}" == btrfs ]] || fail "expected ext4 or btrfs inside the LUKS root, found ${root_fs:-nothing}"
 current_root="$(blkid -p -s UUID -o value -- "${root_dev}")"
 current_esp="$(blkid -p -s UUID -o value -- "${esp}")"
 if [[ ! -e "${state}/copied-filesystems" ]]; then
-    printf '%s\n' "${current_root}" "${current_esp}" >"${state}/copied-filesystems.tmp"
+    old_root_record="${current_root}" old_esp_record="${current_esp}"
+    if [[ "${root_fs}" == btrfs ]]; then
+        # Both filesystems were filled file by file from the medium (EROFS
+        # root, its ESP): anything naming a UUID names the medium's.
+        old_root_record="$(blkid -p -s UUID -o value -- "${source_root}")"
+        old_esp_record="$(blkid -p -s UUID -o value -- "$(findmnt -nro SOURCE --mountpoint /run/dakota-live/esp)")"
+    fi
+    printf '%s\n' "${old_root_record}" "${old_esp_record}" >"${state}/copied-filesystems.tmp"
     mv -T -- "${state}/copied-filesystems.tmp" "${state}/copied-filesystems"
 fi
 mapfile -t filesystems <"${state}/copied-filesystems"
 [[ "${#filesystems[@]}" == 2 && -n "${filesystems[0]}" && -n "${filesystems[1]}" ]] || fail "invalid filesystem receipt"
 old_root="${filesystems[0]}" old_esp="${filesystems[1]}"
-status=0
-e2fsck -fp "${root_dev}" || status=$?
-(( status <= 1 )) || fail "ext4 check failed (exit ${status})"
-if [[ "${current_root}" == "${old_root}" ]]; then
-    tune2fs -U random "${root_dev}"
+if [[ "${root_fs}" == ext4 ]]; then
+    status=0
+    e2fsck -fp "${root_dev}" || status=$?
+    (( status <= 1 )) || fail "ext4 check failed (exit ${status})"
+    if [[ "${current_root}" == "${old_root}" ]]; then
+        tune2fs -U random "${root_dev}"
+    fi
+    resize2fs "${root_dev}"
 fi
-resize2fs "${root_dev}"
 if [[ "${current_esp}" == "${old_esp}" ]]; then
     fatlabel --volume-id --reset "${esp}"
 fi
 new_root="$(blkid -p -s UUID -o value -- "${root_dev}")"
 new_esp="$(blkid -p -s UUID -o value -- "${esp}")"
 
-mount -t ext4 -o nosuid,nodev,noexec -- "${root_dev}" "${work}/root"
+mount -t "${root_fs}" -o nosuid,nodev,noexec -- "${root_dev}" "${work}/root"
 mount -t vfat -o nosuid,nodev,noexec -- "${esp}" "${work}/efi"
+if [[ "${root_fs}" == btrfs ]]; then
+    # The EROFS medium has no fs-verity; the installed entry requires it.
+    python3 /usr/libexec/dakota-enable-verity.py "${work}/root/composefs"
+    bootc internals cfs --repo "${work}/root/composefs" --require-verity fsck
+fi
 
 options=discard
 if cryptsetup luksDump --dump-json-metadata "${root_part}" |

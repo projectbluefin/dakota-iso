@@ -60,7 +60,7 @@ COPY --from=gnome-setup /out/usr/ /usr/
 COPY src/usr/ /usr/
 
 RUN set -euxo pipefail; \
-    chmod 0755 /usr/libexec/dakota-live-setup /usr/libexec/dakota-sysinstall-post /usr/libexec/dakota-live-definitions /usr/libexec/dakota-live-definitions.py; \
+    chmod 0755 /usr/libexec/dakota-live-setup /usr/libexec/dakota-sysinstall-post /usr/libexec/dakota-live-definitions /usr/libexec/dakota-live-definitions.py /usr/libexec/dakota-enable-verity.py; \
     install -m 0644 /usr/share/dakota/gnome-setup/pages.conf /usr/lib/gnome-setup/pages.conf; \
     glib-compile-schemas /usr/share/glib-2.0/schemas; \
     libs="$(ldd /usr/bin/gnome-setup /usr/libexec/dakota-sysinstall/systemd-*)"; \

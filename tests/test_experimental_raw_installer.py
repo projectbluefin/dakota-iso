@@ -115,6 +115,34 @@ class ExperimentalRawInstallerContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one distinct root"):
             module.render_definitions(table, "/dev/unknown", tpm2=True)
 
+    def test_erofs_medium_root_is_file_copied_into_a_new_encrypted_btrfs(self):
+        module = load_module("live_definitions_erofs", TRACK / "src/usr/libexec/dakota-live-definitions.py")
+        table = {
+            "partitiontable": {
+                "sectorsize": 512,
+                "partitions": [
+                    {"node": "/dev/sda1", "type": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "uuid": "ESP-UUID", "size": 2048, "name": "ESP"},
+                    {"node": "/dev/sda2", "type": "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709", "uuid": "ROOT-UUID", "size": 4096, "name": "root"},
+                ],
+            }
+        }
+        rendered = module.render_definitions(table, "/dev/sda2", tpm2=False, root_fstype="erofs")
+        root = rendered["02-copy.conf"]
+        self.assertIn("Format=btrfs", root)
+        self.assertIn("CopyFiles=/sysroot:/", root)
+        self.assertNotIn("CopyBlocks", root)
+        self.assertNotIn("SizeMaxBytes", root)  # the root takes the rest of the disk
+        self.assertIn("Encrypt=key-file", root)
+        # The ESP is a new 2 GiB vfat filled from the medium's (which is only as big as its files).
+        esp = rendered["01-copy.conf"]
+        self.assertIn("Format=vfat", esp)
+        self.assertIn("CopyFiles=/run/dakota-live/esp:/", esp)
+        self.assertIn(f"SizeMinBytes={2 * 1024 ** 3}", esp)
+        self.assertNotIn("CopyBlocks", esp)
+        # Any other medium root filesystem keeps the block copy.
+        ext4 = module.render_definitions(table, "/dev/sda2", tpm2=False, root_fstype="ext4")
+        self.assertIn("CopyBlocks=/dev/disk/by-partuuid/root-uuid", ext4["02-copy.conf"])
+
     def test_copied_disk_stages_boot_before_publishing_an_independent_entry(self):
         module = load_module("finish_boot", TRACK / "src/usr/libexec/dakota-finish-boot.py")
         with tempfile.TemporaryDirectory() as tmp:
@@ -153,6 +181,7 @@ class ExperimentalRawInstallerContractTest(unittest.TestCase):
             TRACK / "src" / "usr" / "libexec" / "dakota-live-setup",
             TRACK / "src" / "usr" / "libexec" / "dakota-live-definitions",
             TRACK / "src" / "usr" / "libexec" / "dakota-sysinstall-post",
+            TRACK / "build-erofs-medium.sh",
         ):
             result = subprocess.run(["bash", "-n", path], text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -164,6 +193,61 @@ class ExperimentalRawInstallerContractTest(unittest.TestCase):
         self.assertIn("image-installer/build-raw-image.sh", text)
         self.assertIn("iso-sd-boot target:", text)
 
+
+class InstallerIsoContractTest(unittest.TestCase):
+    """The published gnome-setup ISO: EROFS medium, file-copy install, E2E-gated upload."""
+
+    WORKFLOW = REPO / ".github" / "workflows" / "publish-dakota-installer.yml"
+
+    def test_erofs_medium_uses_lzma_and_optional_live_digest(self):
+        text = (TRACK / "build-erofs-medium.sh").read_text()
+        self.assertIn("-zlzma,level=6", text)
+        self.assertIn("-C1048576", text)
+        self.assertIn("fragdedupe=inode", text)
+        self.assertIn("rootfstype=erofs", text)
+        self.assertIn('"composefs.digest=?"', text)
+        self.assertIn("--el-torito=yes", text)
+        # Hard links (flatpak repo objects) survive the bake.
+        self.assertIn('cp -a -- "${VAR_TREE}/."', text)
+
+    def test_post_install_enables_verity_on_a_file_copied_root(self):
+        post = (TRACK / "src/usr/libexec/dakota-sysinstall-post").read_text()
+        self.assertIn("dakota-enable-verity.py", post)
+        self.assertIn("--require-verity fsck", post)
+        verity = load_module("enable_verity", TRACK / "src/usr/libexec/dakota-enable-verity.py")
+        self.assertEqual(verity.FS_IOC_ENABLE_VERITY, 0x40806685)
+        self.assertEqual(len(verity.ENABLE_ARG), 128)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(SystemExit):
+                verity.enable(tmp)  # no objects directory
+        self.assertIn("dakota-enable-verity.py", (TRACK / "Containerfile").read_text())
+
+    def test_e2e_harness_compiles_and_runs_the_gnome_setup_steps(self):
+        harness = TRACK / "e2e-medium.py"
+        result = subprocess.run(["python3", "-m", "py_compile", str(harness)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = harness.read_text()
+        for step in ("io.systemd.SysInstall.Run", "dakota-sysinstall-post@", "--recovery-key",
+                     "--require-verity fsck", "E2E_INSTALLED_OK"):
+            self.assertIn(step, text)
+
+    def test_upload_only_after_the_e2e_and_never_from_pull_requests(self):
+        text = self.WORKFLOW.read_text()
+        e2e = text.index("image-installer/e2e-medium.py")
+        self.assertLess(e2e, text.index("cosign sign-blob"))
+        self.assertLess(text.index("cosign sign-blob"), text.index("rclone copyto --log-level"))
+        for name in ("Sign the checksum (keyless cosign)", "Upload to Cloudflare R2 (rotating three backups)"):
+            step = text[text.index(f"- name: {name}"):]
+            self.assertIn("github.event_name != 'pull_request'", step.split("\n", 2)[1])
+        self.assertIn("dakota-installer-latest.iso", text.replace("${BASE}", "dakota-installer"))
+        self.assertNotIn("dakota-live-latest.iso", text)
+
+    def test_installer_iso_recipe_bakes_flatpaks_without_fisherman(self):
+        text = (REPO / "justfile").read_text()
+        recipe = text[text.index("installer-iso work="):text.index("experimental-raw-container:")]
+        self.assertIn("INSTALLER_CHANNEL=none", recipe)
+        self.assertIn("verify-image-signature.sh", recipe)
+        self.assertIn("image-installer/build-erofs-medium.sh", recipe)
 
 if __name__ == "__main__":
     unittest.main()
