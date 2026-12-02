@@ -251,6 +251,73 @@ if (( ${#LOCALE_REFS[@]} )); then
     flatpak uninstall --system --noninteractive "${LOCALE_REFS[@]}"
 fi
 
+# ── Graphics driver and codec extensions for every shipped runtime ───────────
+# --no-related also skips the Mesa driver (GL.default) and codecs-extra that a
+# runtime needs at run time. Only the runtime the installer bundle pulls in got
+# them, so apps on any other runtime (GNOME 51 apps while the installer is on
+# GNOME 50) started without hardware GL and without codecs-extra until the
+# first `flatpak update`. Read each installed runtime's metadata and install
+# the GL.default and codecs-extra branches it names.
+#
+# Of the GL versions a runtime accepts ("26.08;26.08-extra;1.4"), take the
+# -extra one: when both are installed flatpak mounts -extra, so the plain
+# branch would only cost squashfs space (~21 MB compressed per version).
+runtime_extension_refs() {
+    local line sec="" key val v gl="" gl_single="" codecs=""
+    local -a versions
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        if [[ "${line}" == \[*\] ]]; then sec="${line}"; continue; fi
+        [[ "${line}" =~ ^([A-Za-z-]+)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+        key="${BASH_REMATCH[1]}" val="${BASH_REMATCH[2]}"
+        case "${sec}|${key}" in
+            "[Extension org.freedesktop.Platform.GL]|versions")
+                IFS=';' read -ra versions <<< "${val}"
+                gl="${versions[0]}"
+                for v in "${versions[@]}"; do
+                    if [[ "${v}" == *-extra ]]; then gl="${v}"; break; fi
+                done
+                ;;
+            "[Extension org.freedesktop.Platform.GL]|version") gl_single="${val}" ;;
+            "[Extension org.freedesktop.Platform.codecs-extra]|version") codecs="${val}" ;;
+        esac
+    done < "$1"
+    gl="${gl:-${gl_single}}"
+    if [[ -n "${gl}" ]]; then echo "gl org.freedesktop.Platform.GL.default//${gl}"; fi
+    if [[ -n "${codecs}" ]]; then echo "codecs org.freedesktop.Platform.codecs-extra//${codecs}"; fi
+}
+declare -A SEEN_EXT=()
+GL_EXT=() CODEC_EXT=()
+for meta in /var/lib/flatpak/runtime/*/x86_64/*/active/metadata; do
+    [[ -f "${meta}" ]] || continue
+    while read -r kind ref; do
+        [[ -n "${SEEN_EXT[${ref}]:-}" ]] && continue
+        SEEN_EXT[${ref}]=1
+        if [[ "${kind}" == gl ]]; then GL_EXT+=("${ref}"); else CODEC_EXT+=("${ref}"); fi
+    done < <(runtime_extension_refs "${meta}")
+done
+EXT_LIST=("${GL_EXT[@]}" "${CODEC_EXT[@]}")
+if (( ${#EXT_LIST[@]} )); then
+    echo "Installing runtime extensions: ${EXT_LIST[*]}"
+    flatpak install --system --noninteractive --no-related --or-update flathub "${EXT_LIST[@]}"
+fi
+
+# Drop plain GL.default branches whose -extra twin is installed (the installer
+# bundle's related refs bring both); flatpak would never mount them.
+readarray -t RUNTIME_REFS < <(flatpak list --system --runtime --columns=ref 2>/dev/null || true)
+PLAIN_GL=()
+for ref in "${RUNTIME_REFS[@]}"; do
+    [[ "${ref}" =~ ^org\.freedesktop\.Platform\.GL\.default/[^/]+/([^/]+)$ ]] || continue
+    branch="${BASH_REMATCH[1]}"
+    [[ "${branch}" == *-extra ]] && continue
+    if [[ " ${RUNTIME_REFS[*]} " == *" ${ref}-extra "* ]]; then
+        PLAIN_GL+=("${ref}")
+    fi
+done
+if (( ${#PLAIN_GL[@]} )); then
+    echo "Removing GL.default branches shadowed by -extra: ${PLAIN_GL[*]}"
+    flatpak uninstall --system --noninteractive "${PLAIN_GL[@]}"
+fi
+
 # ── Save flatpak repo to build cache for next build ──────────────────────────
 echo "Saving flatpak repo to build cache..."
 mkdir -p "${FLATPAK_CACHE}"

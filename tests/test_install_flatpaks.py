@@ -571,6 +571,103 @@ class TestLocaleExtensions(InstallFlatpaksHarness):
         self.assertNotEqual(result.returncode, 0)
 
 
+class TestRuntimeExtensions(InstallFlatpaksHarness):
+    """Every shipped runtime gets its Mesa driver and codecs-extra.
+
+    Flathub apps are installed with --no-related, which also skips GL.default
+    and codecs-extra. Only the installer's runtime got them, so GNOME 51 apps
+    ran without hardware GL until the first update. The script reads each
+    installed runtime's metadata and installs the -extra GL branch (the one
+    flatpak mounts) plus codecs-extra.
+    """
+
+    GL_META = textwrap.dedent("""\
+        [Runtime]
+        name = org.gnome.Platform
+
+        [Extension org.gnome.Platform.Locale]
+        directory = share/runtime/locale
+
+        [Extension org.freedesktop.Platform.GL]
+        versions = {v};{v}-extra;1.4
+        version = 1.4
+        directory = lib/x86_64-linux-gnu/GL
+
+        [Extension org.freedesktop.Platform.codecs-extra]
+        directory = lib/x86_64-linux-gnu/codecs-extra
+        version = {v}-extra
+        """)
+
+    def add_runtime(self, name, branch, metadata):
+        deploy = self.root / "var/lib/flatpak/runtime" / name / "x86_64" / branch / "active"
+        deploy.mkdir(parents=True)
+        (deploy / "metadata").write_text(metadata)
+
+    def write_runtimes(self, refs):
+        path = self.sandbox / "runtimes"
+        path.write_text("".join(r + "\n" for r in refs))
+        return str(path)
+
+    def extension_installs(self):
+        return [c for c in self.flatpak_calls() if c.startswith("install") and "Platform.GL.default" in c]
+
+    def test_each_runtime_gets_its_extra_gl_and_codecs(self):
+        self.add_runtime("org.gnome.Platform", "50", self.GL_META.format(v="25.08"))
+        self.add_runtime("org.gnome.Platform", "51", self.GL_META.format(v="26.08"))
+        self.assert_ok(self.run_script())
+        self.assertEqual(
+            self.extension_installs(),
+            [
+                "install --system --noninteractive --no-related --or-update flathub "
+                "org.freedesktop.Platform.GL.default//25.08-extra "
+                "org.freedesktop.Platform.GL.default//26.08-extra "
+                "org.freedesktop.Platform.codecs-extra//25.08-extra "
+                "org.freedesktop.Platform.codecs-extra//26.08-extra"
+            ],
+        )
+
+    def test_runtimes_sharing_a_base_install_it_once(self):
+        self.add_runtime("org.gnome.Platform", "50", self.GL_META.format(v="25.08"))
+        self.add_runtime("org.freedesktop.Platform", "25.08", self.GL_META.format(v="25.08"))
+        self.assert_ok(self.run_script())
+        [call] = self.extension_installs()
+        self.assertEqual(call.count("GL.default//25.08-extra"), 1)
+
+    def test_single_version_gl_extension_is_used_as_is(self):
+        self.add_runtime(
+            "org.example.Platform", "1",
+            "[Extension org.freedesktop.Platform.GL]\nversion = 1.4\ndirectory = lib/GL\n",
+        )
+        self.assert_ok(self.run_script())
+        self.assertEqual(
+            self.extension_installs(),
+            ["install --system --noninteractive --no-related --or-update flathub org.freedesktop.Platform.GL.default//1.4"],
+        )
+
+    def test_runtime_without_extensions_installs_nothing(self):
+        self.add_runtime("org.gtk.Gtk3theme.adw-gtk3", "3.22", "[Runtime]\nname = org.gtk.Gtk3theme.adw-gtk3\n")
+        self.assert_ok(self.run_script())
+        self.assertEqual(self.extension_installs(), [])
+
+    def test_failed_extension_install_fails_the_build(self):
+        self.add_runtime("org.gnome.Platform", "51", self.GL_META.format(v="26.08"))
+        result = self.run_script(STUB_FAIL_MATCH="GL.default//26.08-extra")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_plain_gl_shadowed_by_extra_is_removed(self):
+        runtimes = self.write_runtimes([
+            "org.freedesktop.Platform.GL.default/x86_64/25.08",
+            "org.freedesktop.Platform.GL.default/x86_64/25.08-extra",
+            "org.freedesktop.Platform.GL.default/x86_64/24.08",
+        ])
+        self.assert_ok(self.run_script(STUB_RUNTIMES=runtimes))
+        uninstalls = [c for c in self.flatpak_calls() if c.startswith("uninstall") and "GL.default" in c]
+        self.assertEqual(
+            uninstalls,
+            ["uninstall --system --noninteractive org.freedesktop.Platform.GL.default/x86_64/25.08"],
+        )
+
+
 class TestMachineId(InstallFlatpaksHarness):
     def test_build_time_machine_id_is_blanked_afterwards(self):
         (self.root / "var/lib/dbus/machine-id").write_text("stale\n")
