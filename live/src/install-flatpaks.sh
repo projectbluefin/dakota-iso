@@ -239,6 +239,18 @@ done
 # Prune unused runtimes left behind by removals
 flatpak uninstall --system --noninteractive --unused || true
 
+# Drop Locale extensions. The Flathub list above uses --no-related to skip them,
+# but the installer bundle install has to keep related refs (it is what brings
+# GL.default and codecs-extra), so it also pulls org.gnome.Platform.Locale with
+# every language: ~0.2 GB of compressed squashfs. The installed system gets
+# Locale extensions back on its first `flatpak update`.
+readarray -t LOCALE_REFS < <(flatpak list --system --runtime --columns=ref 2>/dev/null \
+    | grep -E '^[^/]+\.Locale/' || true)
+if (( ${#LOCALE_REFS[@]} )); then
+    echo "Removing Locale extensions: ${LOCALE_REFS[*]}"
+    flatpak uninstall --system --noninteractive "${LOCALE_REFS[@]}"
+fi
+
 # ── Save flatpak repo to build cache for next build ──────────────────────────
 echo "Saving flatpak repo to build cache..."
 mkdir -p "${FLATPAK_CACHE}"
