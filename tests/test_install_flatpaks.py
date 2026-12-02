@@ -272,6 +272,15 @@ class TestInstallerChannel(InstallFlatpaksHarness):
         self.assertFalse((self.root / "tmp/installer-local-repo").exists(), "local import repo left behind")
         self.assertFalse((self.root / "tmp/tuna-installer.flatpak").exists(), "downloaded bundle left behind")
 
+    def test_none_channel_installs_no_installer_app_but_still_the_list(self):
+        # The btrfs seed ISO brings its own installer (dakota's live-iso).
+        self.write_list("org.example.App\n")
+        self.assert_ok(self.run_script(INSTALLER_CHANNEL="none"))
+        self.assertEqual(self.curl_urls(), [])
+        calls = self.flatpak_calls()
+        self.assertFalse([c for c in calls if "installer-local" in c or "bootcinstaller" in c], calls)
+        self.assertIn("install --system --noninteractive --no-related --or-update flathub org.example.App", calls)
+
     def test_dev_channel_installs_the_devel_bundle_and_app_id(self):
         self.assert_ok(self.run_script(INSTALLER_CHANNEL="dev"))
         self.assertEqual(
