@@ -239,18 +239,6 @@ done
 # Prune unused runtimes left behind by removals
 flatpak uninstall --system --noninteractive --unused || true
 
-# Drop Locale extensions. The Flathub list above uses --no-related to skip them,
-# but the installer bundle install has to keep related refs (it is what brings
-# GL.default and codecs-extra), so it also pulls org.gnome.Platform.Locale with
-# every language: ~0.2 GB of compressed squashfs. The installed system gets
-# Locale extensions back on its first `flatpak update`.
-readarray -t LOCALE_REFS < <(flatpak list --system --runtime --columns=ref 2>/dev/null \
-    | grep -E '^[^/]+\.Locale/' || true)
-if (( ${#LOCALE_REFS[@]} )); then
-    echo "Removing Locale extensions: ${LOCALE_REFS[*]}"
-    flatpak uninstall --system --noninteractive "${LOCALE_REFS[@]}"
-fi
-
 # ── Graphics driver and codec extensions for every shipped runtime ───────────
 # --no-related also skips the Mesa driver (GL.default) and codecs-extra that a
 # runtime needs at run time. Only the runtime the installer bundle pulls in got
@@ -301,23 +289,6 @@ if (( ${#EXT_LIST[@]} )); then
     flatpak install --system --noninteractive --no-related --or-update flathub "${EXT_LIST[@]}"
 fi
 
-# Drop plain GL.default branches whose -extra twin is installed (the installer
-# bundle's related refs bring both); flatpak would never mount them.
-readarray -t RUNTIME_REFS < <(flatpak list --system --runtime --columns=ref 2>/dev/null || true)
-PLAIN_GL=()
-for ref in "${RUNTIME_REFS[@]}"; do
-    [[ "${ref}" =~ ^org\.freedesktop\.Platform\.GL\.default/[^/]+/([^/]+)$ ]] || continue
-    branch="${BASH_REMATCH[1]}"
-    [[ "${branch}" == *-extra ]] && continue
-    if [[ " ${RUNTIME_REFS[*]} " == *" ${ref}-extra "* ]]; then
-        PLAIN_GL+=("${ref}")
-    fi
-done
-if (( ${#PLAIN_GL[@]} )); then
-    echo "Removing GL.default branches shadowed by -extra: ${PLAIN_GL[*]}"
-    flatpak uninstall --system --noninteractive "${PLAIN_GL[@]}"
-fi
-
 # ── Save flatpak repo to build cache for next build ──────────────────────────
 echo "Saving flatpak repo to build cache..."
 mkdir -p "${FLATPAK_CACHE}"
@@ -340,6 +311,40 @@ else
     fi
 fi
 echo "Cache updated"
+
+# ── Trim what the medium does not ship ───────────────────────────────────────
+# After the cache save: flatpak uninstall prunes the objects from the local repo,
+# and the related-refs install of the installer bundle would fetch them from
+# Flathub again on every build if the warm cache lost them too.
+
+# Drop Locale extensions. The Flathub list above uses --no-related to skip them,
+# but the installer bundle install has to keep related refs (it is what brings
+# GL.default and codecs-extra), so it also pulls org.gnome.Platform.Locale with
+# every language: ~0.2 GB of compressed squashfs. The installed system gets
+# Locale extensions back on its first `flatpak update`.
+readarray -t LOCALE_REFS < <(flatpak list --system --runtime --columns=ref 2>/dev/null \
+    | grep -E '^[^/]+\.Locale/' || true)
+if (( ${#LOCALE_REFS[@]} )); then
+    echo "Removing Locale extensions: ${LOCALE_REFS[*]}"
+    flatpak uninstall --system --noninteractive "${LOCALE_REFS[@]}"
+fi
+
+# Drop plain GL.default branches whose -extra twin is installed (the installer
+# bundle's related refs bring both); flatpak would never mount them.
+readarray -t RUNTIME_REFS < <(flatpak list --system --runtime --columns=ref 2>/dev/null || true)
+PLAIN_GL=()
+for ref in "${RUNTIME_REFS[@]}"; do
+    [[ "${ref}" =~ ^org\.freedesktop\.Platform\.GL\.default/[^/]+/([^/]+)$ ]] || continue
+    branch="${BASH_REMATCH[1]}"
+    [[ "${branch}" == *-extra ]] && continue
+    if [[ " ${RUNTIME_REFS[*]} " == *" ${ref}-extra "* ]]; then
+        PLAIN_GL+=("${ref}")
+    fi
+done
+if (( ${#PLAIN_GL[@]} )); then
+    echo "Removing GL.default branches shadowed by -extra: ${PLAIN_GL[*]}"
+    flatpak uninstall --system --noninteractive "${PLAIN_GL[@]}"
+fi
 
 # Do not ship the build-time machine id: every live boot would share it.
 # An empty file lets systemd generate one per boot, as it did before.
