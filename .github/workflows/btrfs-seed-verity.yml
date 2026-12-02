@@ -1,0 +1,95 @@
+name: Btrfs seed fs-verity qualification
+
+# Gate 1 of the btrfs seed/migrate installer qualification (#395,
+# docs/btrfs-seed-qualification.md). Verifies the image's cosign signature,
+# boots that image's own kernel in QEMU with the image as a read-only root, and
+# checks that fs-verity files read back clean on a btrfs seed, on its zram
+# sprout, after migrating to a target device, and on the target alone
+# (scripts/btrfs-seed-verity-check.sh). Non-publishing: it uploads the serial
+# log and nothing else; no ISO, release, tag or R2 upload. It fails on a kernel
+# without Linux 254e15591ee4 (Dakota #1832): that is the gate answering "not
+# qualified", not a broken workflow. Dispatch it when a candidate kernel lands.
+on:
+  workflow_dispatch:
+    inputs:
+      image_ref:
+        description: Dakota image whose kernel to qualify (tag or @sha256 digest); its cosign signature is verified first
+        type: string
+        default: ghcr.io/projectbluefin/dakota:testing
+
+permissions: {}
+
+concurrency:
+  group: btrfs-seed-verity-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    name: Qualify ${{ inputs.image_ref }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      OUT: ${{ github.workspace }}/btrfs-seed-verity
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Prepare host (podman storage on /mnt, QEMU, KVM)
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends podman qemu-system-x86 jq
+          # The image unpacks to ~10 GB: keep root's container storage on /mnt.
+          sudo mkdir -p /mnt/containers /var/lib/containers
+          sudo mount --bind /mnt/containers /var/lib/containers
+          test -c /dev/kvm && sudo chmod a+rw /dev/kvm
+          df -h / /mnt
+
+      - name: Verify the image signature and pin its digest
+        id: pin
+        timeout-minutes: 10
+        env:
+          IMAGE_REF: ${{ inputs.image_ref }}
+        run: |
+          set -euo pipefail
+          pinned=$(scripts/verify-image-signature.sh "$IMAGE_REF")
+          echo "ref=$pinned" >> "$GITHUB_OUTPUT"
+
+      - name: Boot the image's kernel and qualify
+        timeout-minutes: 40
+        env:
+          PINNED: ${{ steps.pin.outputs.ref }}
+        run: sudo scripts/btrfs-seed-verity-qemu.sh "$PINNED" "$OUT"
+
+      - name: Summary
+        if: always()
+        env:
+          PINNED: ${{ steps.pin.outputs.ref }}
+        run: |
+          log="$OUT/serial.log"
+          {
+            echo "### Btrfs seed fs-verity qualification"
+            echo
+            echo "Image: \`${PINNED:-not verified}\`"
+            echo
+            echo '```'
+            grep -ao 'STAGE .*' "$log" 2>/dev/null | tr -d '\r' || true
+            scripts/btrfs-seed-verity-qemu.sh --verdict "$log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the serial log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: btrfs-seed-verity
+          path: ${{ env.OUT }}/serial.log
+          if-no-files-found: warn
+          retention-days: 30

@@ -1527,3 +1527,22 @@ plain-verify-qemu target:
     if ! test -w "$MONITOR" 2>/dev/null; then SOCAT_PREFIX="sudo"; fi
     echo "screendump $SCREENSHOT" | $SOCAT_PREFIX socat - "UNIX-CONNECT:$MONITOR" 2>/dev/null || true
     exit 1
+
+# ────────────────────────────────────────────────────────────────────────────
+# Btrfs seed/migrate installer qualification, gate 1 (#395)
+# ────────────────────────────────────────────────────────────────────────────
+#
+# Verify the image's cosign signature, pin its digest, then boot that image's
+# own kernel in QEMU (KVM, else TCG) with the image as a read-only root and
+# check fs-verity on a btrfs seed, its zram sprout, after migration to a target
+# device and on the target alone (scripts/btrfs-seed-verity-check.sh). Loop
+# files and zram only: nothing is written to a disk. Prints QUALIFIED or NOT
+# QUALIFIED; the serial log goes to {{output_dir}}/btrfs-seed-verity/serial.log.
+# Rootless podman works (the script re-runs itself under podman unshare).
+# Usage: just btrfs-seed-verity-qemu
+#        just btrfs-seed-verity-qemu ghcr.io/projectbluefin/dakota:stable
+btrfs-seed-verity-qemu image="ghcr.io/projectbluefin/dakota:testing":
+    #!/usr/bin/bash
+    set -euo pipefail
+    PINNED=$(scripts/verify-image-signature.sh "{{image}}")
+    scripts/btrfs-seed-verity-qemu.sh "$PINNED" "{{output_dir}}/btrfs-seed-verity"
