@@ -83,3 +83,14 @@ EOF
     cp /usr/share/dakota/gnome-setup/org.gnome.Setup.desktop /usr/local/share/applications/
     touch /run/gnomeos/is-live
 fi
+
+# Hand the screen over from the boot splash before GDM starts. GDM quits a
+# still-running plymouth itself, but if the autologin session takes longer than
+# 10 s from RegisterSession to RegisterDisplay -- as a live boot from USB does --
+# its fallback runs a plain `plymouth quit`, which gives the console back to
+# tty1. GDM then starts a login screen there, in front of the live session on
+# tty2, and polkit stops treating that session as active, so the installer can
+# no longer list disks. (GDM 0dd5f8d raises the timeout to 20 s, unreleased.)
+# With the splash retained and plymouth gone, GDM has nothing to quit and the
+# autologin session simply takes over the screen.
+plymouth quit --retain-splash 2>/dev/null || true
