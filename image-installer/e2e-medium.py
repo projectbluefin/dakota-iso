@@ -46,6 +46,7 @@ FIRMWARE = [
     ("/usr/share/OVMF/OVMF_CODE.fd", "/usr/share/OVMF/OVMF_VARS.fd"),
 ]
 TARGET_SERIAL = "e2e-target"
+FIRMWARE_NO_BOOT = "No bootable option or device was found"
 
 INSTALL_SCRIPT = r"""#!/usr/bin/bash
 set -euo pipefail
@@ -283,8 +284,19 @@ def main() -> int:
         start = time.time()
         vm = qemu(args, work, medium + disk, unit_credentials("e2e-install", unit, "multi-user.target"), log, sock)
         ok = wait_for(log, vm, {"E2E_INSTALL_OK": True, "E2E_INSTALL_FAILED": False,
-                                "E2E_EMERGENCY": False, "Kernel panic": False}, args.live_timeout)
+                                "E2E_EMERGENCY": False, "Kernel panic": False, FIRMWARE_NO_BOOT: False},
+                      args.live_timeout)
         stop(vm)
+        if not ok and FIRMWARE_NO_BOOT in log.read_text(errors="replace"):
+            # OVMF now and then fails to start from the USB stick ("Not Found") and
+            # waits at its prompt; the same medium boots on a second power-on.
+            print("  firmware found no bootable medium; powering on once more", flush=True)
+            log.unlink(missing_ok=True)
+            vm = qemu(args, work, medium + disk, unit_credentials("e2e-install", unit, "multi-user.target"), log, sock)
+            ok = wait_for(log, vm, {"E2E_INSTALL_OK": True, "E2E_INSTALL_FAILED": False,
+                                    "E2E_EMERGENCY": False, "Kernel panic": False, FIRMWARE_NO_BOOT: False},
+                          args.live_timeout)
+            stop(vm)
         results["install"] = f"{'pass' if ok else 'fail'} ({int(time.time() - start)} s)"
         if not ok or args.live_only:
             return report(work, results, 0 if ok else 1)
@@ -302,7 +314,7 @@ def main() -> int:
                 "-device", f"virtio-blk-pci,drive=target,serial={TARGET_SERIAL},bootindex=1"]
         vm = qemu(args, work, disk, unit_credentials("e2e-check", unit, "graphical.target"), log, sock)
         ok = wait_for(log, vm, {"E2E_INSTALLED_OK": True, "E2E_INSTALLED_FAILED": False,
-                                "E2E_EMERGENCY": False, "Kernel panic": False},
+                                "E2E_EMERGENCY": False, "Kernel panic": False, FIRMWARE_NO_BOOT: False},
                       args.installed_timeout)
         stop(vm)
         results["installed-boot"] = f"{'pass' if ok else 'fail'} ({int(time.time() - start)} s)"

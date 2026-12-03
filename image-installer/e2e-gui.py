@@ -101,13 +101,21 @@ while True:
             rc, out = p.returncode, p.stdout.decode(errors="replace")
         except Exception as e:
             rc, out = 125, f"agent: {e}"
-        reply = json.dumps({"id": req["id"], "rc": rc, "out": out}).encode()
-        os.write(fd, base64.b64encode(reply) + b"\n")
+        reply = base64.b64encode(json.dumps({"id": req["id"], "rc": rc, "out": out}).encode()) + b"\n"
+        # A virtio-serial port takes partial writes: an AT-SPI snapshot is far
+        # larger than one write, and a cut line never reaches the host.
+        view = memoryview(reply)
+        while view:
+            view = view[os.write(fd, view):]
 ''' % {"port": PORT}
 
 
 class Fail(Exception):
     pass
+
+
+class NoBoot(Fail):
+    """OVMF did not start from the medium (a flake: it boots on a second power-on)."""
 
 
 def log(msg: str) -> None:
@@ -294,6 +302,8 @@ class Harness:
             text = self.serial.read_text(errors="replace") if self.serial.exists() else ""
             if needle in text:
                 return
+            if medium.FIRMWARE_NO_BOOT in text:
+                raise NoBoot("firmware found no bootable medium")
             if "E2E_EMERGENCY" in text or "Kernel panic" in text:
                 raise Fail(f"guest failed to boot ({'emergency mode' if 'E2E_EMERGENCY' in text else 'kernel panic'})")
             if not self.alive():
@@ -523,10 +533,18 @@ class Harness:
         drives += ["-drive", f"if=none,id=target,format=raw,file={self.target}",
                    "-device", f"virtio-blk-pci,drive=target,serial={TARGET_SERIAL}"]
         start = time.time()
-        self.start("live", drives)
-        time.sleep(15)
-        self.shot("boot-menu", "Firmware hands over to the medium's boot menu or kernel")
-        self.wait_serial("DAKOTA_LIVE_READY", self.args.live_timeout)
+        for attempt in (1, 2):
+            self.start("live", drives)
+            time.sleep(15)
+            self.shot("boot-menu", "Firmware hands over to the medium's boot menu or kernel")
+            try:
+                self.wait_serial("DAKOTA_LIVE_READY", self.args.live_timeout)
+                break
+            except NoBoot:
+                if attempt == 2:
+                    raise
+                log("  firmware found no bootable medium; powering on once more")
+                self.stop(timeout=5)
         self.wait_agent()
         self.install_atspi()
         log("  live facts:\n" + self.run("cat /proc/cmdline; findmnt -no SOURCE,FSTYPE /sysroot; "
