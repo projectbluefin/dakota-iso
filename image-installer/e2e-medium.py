@@ -61,6 +61,12 @@ say "target ${target} (${node})"
 for _ in $(seq 120); do [[ -S /run/dakota-live/sysinstall.sock ]] && break; sleep 1; done
 say "definitions:"; for f in /run/dakota-live/repart.d/*.conf; do say "$f: $(tr '\n' ' ' <"$f")"; done
 say "medium root: $(findmnt -nro SOURCE,FSTYPE /sysroot)"
+# What gnome-setup's disk page asks first: the disks it may offer. The GUI E2E
+# saw "No Usable Disks Detected" with this 64 GB blank target.
+say "candidate devices:"
+varlinkctl call --more --timeout=300 /run/dakota-live/sysinstall.sock io.systemd.SysInstall.ListCandidateDevices \
+    '{"definitions":["/run/dakota-live/repart.d"]}' 2>&1 | tr -d '\n' | sed 's/}{/}\n{/g; s/$/\n/' | sed 's/^/E2E: candidate /' || true
+journalctl -b --no-pager -o cat --since=-60s | grep -iE "repart|sysinstall|candidate|eligible" | tail -n 20 | sed 's/^/E2E: list: /' || true
 start=$(date +%%s)
 # Every two minutes: what the installer is doing (its journal, its processes, the target).
 (

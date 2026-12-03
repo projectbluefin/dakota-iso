@@ -647,6 +647,12 @@ class Harness:
                 self.act(user, app, "Install Now")
             elif page == "disk":
                 if has_text(nodes, "No Usable Disks Detected"):
+                    log("  why no disk:\n" + self.run(
+                        "lsblk -o NAME,SIZE,TYPE,RO,FSTYPE,MOUNTPOINTS; loginctl list-sessions --no-legend; "
+                        "journalctl -b --no-pager -o short-monotonic | grep -iE 'repart|sysinstall|candidate|eligible|gnome-setup' "
+                        "| tail -n 60; echo '== gdm/shell'; journalctl -b --no-pager -o short-monotonic -u gdm "
+                        "| tail -n 20; journalctl -b --no-pager -o short-monotonic _COMM=gnome-shell | tail -n 20", timeout=300))
+                    self.shot("fail-no-disk", "FAILURE: gnome-setup lists no usable disk")
                     raise Fail("gnome-setup found no usable disk")
                 row = row_containing(nodes, want_row)
                 if row is None:
