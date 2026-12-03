@@ -438,7 +438,7 @@ only. A dispatch from any other branch then gets no credentials.
 What an agent or maintainer should do differently:
 
 - A job that reads a credential gets an `environment:`. `tests/test_workflow_protected_environments.py`
-  enforces this for all four workflows that read one.
+  enforces this for all five workflows that read one.
 - The environment must exist in the repository settings **before** the workflow
   that names it is merged. GitHub creates a missing environment on first use with
   no protection rules, so the order is settings first, merge second.
