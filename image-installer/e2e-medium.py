@@ -90,6 +90,7 @@ systemctl restart "${unit}" || { journalctl -u "${unit}" --no-pager | tail -n 60
 say "install took $(( $(date +%%s) - start )) s"
 lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL "${target}"
 echo E2E_INSTALL_OK
+sleep 3  # let the serial copy drain
 systemctl poweroff --no-block
 """
 
@@ -114,11 +115,25 @@ check "at least %(flatpaks)d Flatpak apps" "(( apps >= %(flatpaks)d ))"
 bootc status 2>&1 | head -n 20
 systemctl --failed --no-legend --plain | sed 's/^/E2E: failed unit: /'
 if (( fail == 0 )); then echo E2E_INSTALLED_OK; else echo E2E_INSTALLED_FAILED; fi
+sleep 3  # let the serial copy drain
 systemctl poweroff --no-block
 """
 
 
+# Prepended to every guest script: each output line also goes to the serial
+# port, reopened per line. Not a tty fd held open (StandardOutput=tty):
+# serial-getty's vhangup() on ttyS0 cuts off every earlier opener, which
+# silently killed the install script mid-install. Not the console either: an
+# installed system's command line has no console=ttyS0.
+TO_SERIAL = (
+    'exec > >(while IFS= read -r line; do printf "%s\\n" "$line"; '
+    'printf "%s\\n" "$line" >/dev/ttyS0 2>/dev/null; done) 2>&1\n'
+)
+
+
 def unit_for(script: str, name: str, after: str) -> str:
+    head, _, body = script.partition("\n")
+    script = f"{head}\n{TO_SERIAL}{body}" if head.startswith("#!") else TO_SERIAL + script
     encoded = base64.b64encode(script.encode()).decode()
     return (
         "[Unit]\n"
@@ -126,9 +141,7 @@ def unit_for(script: str, name: str, after: str) -> str:
         f"After={after}\n"
         "[Service]\n"
         "Type=oneshot\n"
-        # The console, not /dev/ttyS0: serial-getty's vhangup() on ttyS0 cuts off every
-        # other writer there, which silently killed the install script mid-install.
-        "StandardOutput=journal+console\nStandardError=journal+console\n"
+        "StandardOutput=journal\nStandardError=journal\n"
         f"ExecStart=/usr/bin/bash -c 'echo {encoded} | base64 -d > /run/e2e-{name}.sh && exec bash /run/e2e-{name}.sh'\n"
         "[Install]\n"
         "WantedBy=multi-user.target\n"
@@ -143,8 +156,8 @@ def credential(name: str, value: str) -> list[str]:
 EMERGENCY_UNIT = (
     "[Unit]\nDescription=E2E emergency report\nDefaultDependencies=no\n"
     "[Service]\nType=oneshot\nStandardOutput=journal+console\n"
-    "ExecStart=/usr/bin/bash -c 'echo E2E_EMERGENCY; systemctl --failed --no-legend; "
-    "journalctl -b -p err --no-pager | tail -n 40'\n"
+    "ExecStart=/usr/bin/bash -c '{ echo E2E_EMERGENCY; systemctl --failed --no-legend; "
+    "journalctl -b -p err --no-pager | tail -n 40; } > /dev/ttyS0 2>&1'\n"
 )
 
 

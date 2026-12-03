@@ -424,7 +424,9 @@ class Harness:
         self.run(f"echo {data} | base64 -d > /run/e2e-atspi.py && chmod 0644 /run/e2e-atspi.py", check=True)
 
     def snapshot(self, user: str, app: str) -> list[dict]:
-        out = self.run(f"python3 /run/e2e-atspi.py snapshot {app} 2>/dev/null || true", user=user)
+        # A snapshot walks the tree with one D-Bus call per node; the language list
+        # alone has hundreds of rows (Utah's harness allows these 600 s too).
+        out = self.run(f"python3 /run/e2e-atspi.py snapshot {app} 2>/dev/null || true", user=user, timeout=600)
         try:
             nodes = json.loads(out)
         except ValueError:
@@ -433,7 +435,7 @@ class Harness:
 
     def atspi_apps(self, user: str) -> set[str]:
         """Names of the applications on the user's accessibility bus."""
-        out = self.run("python3 /run/e2e-atspi.py snapshot e2e-no-such-app 2>/dev/null || true", user=user)
+        out = self.run("python3 /run/e2e-atspi.py snapshot e2e-no-such-app 2>/dev/null || true", user=user, timeout=300)
         try:
             return set(json.loads(out).get("apps", []))
         except (ValueError, AttributeError):
@@ -441,7 +443,7 @@ class Harness:
 
     def act(self, user: str, app: str, name: str, role: str | None = None) -> bool:
         out = self.run(f"python3 /run/e2e-atspi.py act {app} '{name}'" + (f" '{role}'" if role else "") + " || true",
-                       user=user)
+                       user=user, timeout=600)
         log(f"  act {name!r}: {out.strip()[:200]}")
         try:
             res = json.loads(out[out.index("{"):])
@@ -488,7 +490,7 @@ class Harness:
             frame = top_frame(self.snapshot(user, app))
             if frame is not None and frame["ext"][2] >= SCREEN_W - 2:
                 return
-            self.run(f"python3 /run/e2e-atspi.py frame-action {app} window.toggle-maximized || true", user=user)
+            self.run(f"python3 /run/e2e-atspi.py frame-action {app} window.toggle-maximized || true", user=user, timeout=600)
             time.sleep(3)
         log(f"  {app}: window not maximized; clicks assume it is centered")
 
@@ -772,7 +774,7 @@ class Harness:
 
     def system_checks(self) -> None:
         script = medium.CHECK_SCRIPT % {"flatpaks": self.args.flatpaks}
-        script = script.replace("systemctl poweroff --no-block\n", "")
+        script = script.replace("systemctl poweroff --no-block\n", "").replace("exec > >(", "true || exec > >(")
         out = self.run(f"echo {base64.b64encode(script.encode()).decode()} | base64 -d | bash", timeout=900)
         (self.work / "installed-checks.txt").write_text(out)
         log("\n".join("  " + line for line in out.splitlines() if line.startswith("E2E")))
