@@ -52,6 +52,14 @@ class SetupPageTest(unittest.TestCase):
         self.assertEqual(gui.setup_page([frame, node("Language", role="panel", path="0.0"), later]), "language")
         self.assertEqual(gui.on_screen([frame, later]), [frame])
 
+    def test_degenerate_extents_count_as_on_screen(self):
+        # GTK reports (-2, -2, 0, 0) for every widget of the keyboard page.
+        frame = node("Setup", role="frame", path="0")
+        frame["ext"] = [0, 0, 900, 650]
+        title = node("Keyboard Layout", role="panel", path="0.0")
+        title["ext"] = [-2, -2, 0, 0]
+        self.assertEqual(gui.setup_page([frame, title]), "keyboard")
+
     def test_unknown(self):
         self.assertEqual(gui.setup_page([node("Something else")]), "unknown")
 

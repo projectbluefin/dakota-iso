@@ -221,13 +221,15 @@ SETUP_PANELS = {"Language": "language", "Keyboard Layout": "keyboard", "Disclaim
 
 def on_screen(nodes):
     """Nodes inside the window: the page stack keeps every page's title "showing",
-    laid out side by side far off to the right (x = 900 ... 6300 in a 900 px window)."""
+    laid out side by side far off to the right (x = 900 ... 6300 in a 900 px window).
+    Only nodes clearly beside the window are dropped: GTK reports a degenerate
+    box, (-2, -2, 0, 0), for every widget of some pages (the keyboard page), and
+    those are on screen."""
     frame = top_frame(nodes)
     if frame is None:
         return nodes
     fx, fy, fw, fh = frame["ext"]
-    return [n for n in nodes if not n.get("ext") or
-            (n["ext"][0] < fx + fw and n["ext"][0] + n["ext"][2] > fx and n["ext"][1] < fy + fh)]
+    return [n for n in nodes if not n.get("ext") or not (n["ext"][0] >= fx + fw or n["ext"][1] >= fy + fh)]
 
 
 def setup_page(nodes) -> str:
@@ -503,6 +505,20 @@ class Harness:
             ox, oy = (SCREEN_W - fw) // 2, TOP_BAR + (SCREEN_H - TOP_BAR - fh) // 2
         return ox + (x - fx) + w // 2, oy + (y - fy) + h // 2
 
+    def focus_and_activate(self, user, app, text) -> bool:
+        """Tab to the list row showing text, then press Return, as a keyboard user
+        does. For rows whose position GTK does not report."""
+        for _ in range(40):
+            self.key("tab")
+            time.sleep(0.5)
+            nodes = self.snapshot(user, app)
+            row = row_containing(nodes, text)
+            if row is not None and "focused" in row["states"]:
+                log(f"  row {text!r} focused by Tab; pressing Return")
+                self.key("ret")
+                return True
+        return False
+
     def click_node(self, nodes, node) -> None:
         x, y = self.to_screen(nodes, node)
         log(f"  click {node['role']} {(node['name'] or node['text'])[:40]!r} at ({x}, {y})")
@@ -638,7 +654,10 @@ class Harness:
                 elif not picked or now - since > 20:
                     if not picked:
                         self.shot("setup-disk-target", f"Select a Disk lists the {want_row} target")
-                    self.click_node(nodes, row)
+                    if row.get("ext") and row["ext"][2] > 5 and row["ext"][3] > 5:
+                        self.click_node(nodes, row)
+                    elif not self.focus_and_activate(user, app, want_row):
+                        raise Fail(f"could not select the {want_row} disk row by pointer or keyboard")
                     picked = True
             elif page == "erase":
                 if not picked:
