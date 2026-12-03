@@ -82,6 +82,9 @@ jobs:
   publish:
     needs: [resolve, e2e]
     if: github.ref == 'refs/heads/main'
+    # The R2 write credentials live at environment scope, so a side-branch
+    # dispatch (which would run that branch's copy of this file) gets none.
+    environment: r2-production
     runs-on: ubuntu-26.04
     timeout-minutes: 300
     permissions:

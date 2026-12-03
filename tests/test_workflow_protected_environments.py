@@ -28,6 +28,7 @@ EXPECTED_ENVIRONMENTS = {
     # they read the same R2 write credentials as the manual promotion tool.
     "build-iso-utah.yml": {"build-and-publish": "r2-production"},
     "build-iso.yml": {"build-and-publish": "r2-production"},
+    "publish-utah-installer.yml": {"publish": "r2-production"},
     "r2-download-stats.yml": {"count": "r2-observability"},
     "promote-release.yml": {"promote": "r2-production"},
 }

@@ -187,7 +187,7 @@ with the promoted filename for `sha256sum -c`.
 ## Credential scope: protected deployment environments
 
 The R2 write credentials can publish or replace the live ISO objects, so they
-are the most valuable secret in this repo. Four workflows read them or the
+are the most valuable secret in this repo. Five workflows read them or the
 download statistics, and every one of them takes a `workflow_dispatch`. Since
 #404 each reader sits behind a deployment environment whose deployment branch
 rule allows `main` only.
@@ -197,6 +197,7 @@ rule allows `main` only.
 | `r2-production` | `promote` job in `promote-release.yml` | `RCLONE_CONFIG_R2_ACCESS_KEY_ID`, `RCLONE_CONFIG_R2_SECRET_ACCESS_KEY`, `RCLONE_CONFIG_R2_ENDPOINT` | `main` only |
 | `r2-production` | `build-and-publish` job in `build-iso.yml` (nightly Dakota publish) | the same three | `main` only |
 | `r2-production` | `build-and-publish` job in `build-iso-utah.yml` (monthly Utah publish) | the same three | `main` only |
+| `r2-production` | `publish` job in `publish-utah-installer.yml` (monthly Utah installer medium) | the same three | `main` only |
 | `r2-observability` | `count` job in `r2-download-stats.yml` | `CF_OBSERVABILITY_TOKEN` | `main` only |
 
 The two publish lanes carry the environment on their `build-and-publish`

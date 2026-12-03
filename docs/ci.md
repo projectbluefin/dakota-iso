@@ -40,7 +40,7 @@ gh workflow run build-iso.yml --ref main
 |---|---|---|
 | Dakota Build & Publish | `build-iso.yml` | Daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`); reads the R2 credentials from the `r2-production` environment |
 | Utah Build & Publish | `build-iso-utah.yml` | `workflow_dispatch` only (monthly retired; bluefin entries retired in #228); reads the R2 credentials from the `r2-production` environment |
-| Utah Installer Publish | `publish-utah-installer.yml` | Monthly 8th 05:00 UTC, `workflow_dispatch` — publishes the gnome-setup medium (raw.xz + hybrid ISO) that replaces the fisherman live ISO; reads the R2 credentials from the `r2-production` environment |
+| Utah Installer Publish | `publish-utah-installer.yml` | Monthly 8th 05:00 UTC, `workflow_dispatch` (`skip_upload`, `iso`) — publishes the gnome-setup medium (raw.xz + hybrid ISO) that replaces the fisherman live ISO; signs `utah-installer-latest.raw.xz` and `.iso` and reads the R2 credentials from the `r2-production` environment |
 | LUKS E2E Test | `test-luks-install.yml` | Push to main (docs ignored), weekly Mon 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | Plain Install E2E | `test-plain-install.yml` | Push to main (docs ignored), merge queue (stable leg only), PRs (the `Plain E2E gate` check only), weekly Tue 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | GUI Installer E2E | `scheduled-gui-installer.yml` | Weekly Wed 04:00 UTC, `workflow_dispatch` |
@@ -81,7 +81,7 @@ It does not replace reported types or change the installed tools.
 
 ### Protected deployment environments for the release tools (2026-11-25)
 
-Four workflows read long-lived Cloudflare credentials, and all four take a
+Five workflows read long-lived Cloudflare credentials, and all five take a
 `workflow_dispatch`. Every reader now sits behind a GitHub deployment
 environment:
 
@@ -91,6 +91,7 @@ environment:
 | `promote-release.yml` | `promote` job | `r2-production` | `RCLONE_CONFIG_R2_ACCESS_KEY_ID`, `RCLONE_CONFIG_R2_SECRET_ACCESS_KEY`, `RCLONE_CONFIG_R2_ENDPOINT` |
 | `build-iso.yml` | `build-and-publish` job | `r2-production` | the same three |
 | `build-iso-utah.yml` | `build-and-publish` job | `r2-production` | the same three |
+| `publish-utah-installer.yml` | `publish` job | `r2-production` | the same three |
 
 The reason is the dispatch model. A `workflow_dispatch` needs the workflow file to
 exist on the default branch, but the run then executes the copy of the workflow on
