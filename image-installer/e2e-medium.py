@@ -51,6 +51,7 @@ INSTALL_SCRIPT = r"""#!/usr/bin/bash
 set -euo pipefail
 say() { echo "E2E: $*"; }
 trap 'echo "E2E_INSTALL_FAILED line $LINENO"; journalctl -b --no-pager -o cat | grep -iE "repart|sysinstall|dakota" | tail -n 80' ERR
+trap 'rc=$?; (( rc == 0 )) || echo "E2E_INSTALL_FAILED exit ${rc}"' EXIT
 target="$(realpath /dev/disk/by-id/virtio-%(serial)s)"
 # gnome-setup names the confirmed disk by its sequence number, and the
 # Dakota repart rejects any other spelling of the target.

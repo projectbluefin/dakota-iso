@@ -4,6 +4,7 @@ import importlib.util
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 
@@ -220,6 +221,23 @@ class InstallerIsoContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(SystemExit):
                 verity.enable(tmp)  # no objects directory
+            # Every object and meta.json (composefs-rs reads a repository whose
+            # meta.json has fs-verity as one that requires it), meta.json last.
+            repo = Path(tmp)
+            (repo / "objects" / "ab").mkdir(parents=True)
+            (repo / "objects" / "ab" / "cdef").write_text("x")
+            (repo / "objects" / "ab" / "link").symlink_to("cdef")
+            with self.assertRaises(SystemExit):
+                verity.enable(tmp)  # no meta.json
+            (repo / "meta.json").write_text("{}")
+            seen = []
+            real_open = verity.os.open
+            with mock.patch.object(verity.os, "open", side_effect=lambda p, f: (seen.append(p), real_open(p, f))[1]), \
+                    mock.patch.object(verity.fcntl, "ioctl", return_value=0):
+                self.assertEqual(verity.enable(tmp), 2)
+            self.assertEqual([Path(p).name for p in seen], ["cdef", "meta.json"])
+            with mock.patch.object(verity.fcntl, "ioctl", side_effect=FileExistsError):
+                self.assertEqual(verity.enable(tmp), 0)
         self.assertIn("dakota-enable-verity.py", (TRACK / "Containerfile").read_text())
 
     def test_e2e_harness_compiles_and_runs_the_gnome_setup_steps(self):

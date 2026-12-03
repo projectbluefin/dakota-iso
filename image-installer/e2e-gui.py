@@ -87,15 +87,17 @@ while True:
             req = json.loads(base64.b64decode(line))
         except Exception:
             continue
-        argv = ["bash", "-c", req["cmd"]]
+        # The image has no runuser: drop to the session's user in Python.
+        user, env = {}, None
         if req.get("user"):
-            uid = pwd.getpwnam(req["user"]).pw_uid
-            argv = ["runuser", "-u", req["user"], "--", "env",
-                    f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus",
-                    f"XDG_RUNTIME_DIR=/run/user/{uid}", "WAYLAND_DISPLAY=wayland-0"] + argv
+            pw = pwd.getpwnam(req["user"])
+            user = {"user": pw.pw_uid, "group": pw.pw_gid, "extra_groups": os.getgrouplist(pw.pw_name, pw.pw_gid)}
+            env = {"HOME": pw.pw_dir, "USER": pw.pw_name, "LOGNAME": pw.pw_name, "PATH": "/usr/local/bin:/usr/bin",
+                   "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{pw.pw_uid}/bus",
+                   "XDG_RUNTIME_DIR": f"/run/user/{pw.pw_uid}", "WAYLAND_DISPLAY": "wayland-0"}
         try:
-            p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               timeout=req.get("timeout", 600))
+            p = subprocess.run(["bash", "-c", req["cmd"]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               timeout=req.get("timeout", 600), env=env, cwd=env["HOME"] if env else "/", **user)
             rc, out = p.returncode, p.stdout.decode(errors="replace")
         except Exception as e:
             rc, out = 125, f"agent: {e}"
