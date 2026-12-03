@@ -95,8 +95,8 @@ if [[ $FISH_RC -ne 0 ]]; then
          grep -q "composefs deploy\|state/deploy\|no such file or directory" "$FISH_LOG"; }; then
         echo "==> fisherman hostname write failed (composefs/ostree compat bug) — patching manually"
         PATCH_HOSTNAME=1
-    elif grep -A5 "Re-reading the partition table failed" "$FISH_LOG" |
-          grep -q "Device or resource busy"; then
+    elif grep -q "Device or resource busy" \
+          < <(grep -A5 "Re-reading the partition table failed" "$FISH_LOG"); then
         echo "==> partition table still busy — waiting for udev and retrying fisherman"
         sync
         udevadm settle
