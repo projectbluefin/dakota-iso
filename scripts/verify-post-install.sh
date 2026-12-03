@@ -64,15 +64,15 @@ check_uefi_boot_entry() {
         echo "   BootCurrent=${current} has no matching Boot${current} entry"
         return 1
     fi
-    if ! printf '%s\n' "$entry" | grep -qE 'HD\('; then
+    if ! grep -qE 'HD\(' <<<"$entry"; then
         echo "   Boot${current} is not an HD() partition entry (OVMF auto-enumerated?): ${entry}"
         return 1
     fi
-    if ! printf '%s\n' "$entry" | grep -qiE '\\EFI\\[^\\]+\\[^\\]+\.efi'; then
+    if ! grep -qiE '\\EFI\\[^\\]+\\[^\\]+\.efi' <<<"$entry"; then
         echo "   Boot${current} has no \\EFI\\<vendor>\\*.efi loader path: ${entry}"
         return 1
     fi
-    if printf '%s\n' "$entry" | grep -qiE '\\EFI\\BOOT\\'; then
+    if grep -qiE '\\EFI\\BOOT\\' <<<"$entry"; then
         echo "   Boot${current} is the removable-media fallback loader, not an installer-written entry: ${entry}"
         return 1
     fi
@@ -128,7 +128,7 @@ check_no_installer_flatpak() {
         echo "   flatpak list failed with code ${rc}: ${out}"
         return 1
     fi
-    if printf '%s\n' "$out" | grep -q 'org.bootcinstaller'; then
+    if grep -q 'org.bootcinstaller' <<<"$out"; then
         echo "   installer flatpak leaked: $(printf '%s\n' "$out" | grep 'org.bootcinstaller')"
         return 1
     fi
@@ -140,7 +140,7 @@ check_no_installer_flatpak() {
 # rd.luks.name= UUID (8-4-4-4-12 hex).
 check_luks_uuid() {
     local cmdline="$1"
-    if printf '%s\n' "$cmdline" | grep -qE 'rd\.luks\.(uuid=(luks-)?[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}([[:space:]]|$)|name=[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}=)'; then
+    if grep -qE 'rd\.luks\.(uuid=(luks-)?[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}([[:space:]]|$)|name=[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}=)' <<<"$cmdline"; then
         return 0
     fi
     return 1

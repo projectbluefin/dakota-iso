@@ -217,8 +217,8 @@ implantisomd5 "${OUTPUT_ISO}" 2>/dev/null || true
 echo ">>> Partition layout:"
 xorriso -indev "${OUTPUT_ISO}" -report_system_area plain 2>/dev/null | \
     grep -E '^(System area|ISO image size|MBR|GPT|Partition)' || true
-xorriso -indev "${OUTPUT_ISO}" -report_system_area plain 2>/dev/null | \
-    grep 'System area summary' | grep -q 'protective' && \
+grep -q 'protective' \
+    < <(xorriso -indev "${OUTPUT_ISO}" -report_system_area plain 2>/dev/null | grep 'System area summary') && \
     echo ">>> Protective MBR + GPT: OK" || \
     echo ">>> WARNING: protective MBR not found — USB may not boot on older firmware"
 
