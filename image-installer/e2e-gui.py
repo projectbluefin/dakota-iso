@@ -592,10 +592,42 @@ class Harness:
         time.sleep(10)
         self.results["live boot"] = f"pass ({int(time.time() - start)} s)"
         self.shot("live-session", "Live session up; gnome-setup opened by itself")
+        self.live_session_in_front()
         self.maximize("liveuser", GS_APP)
         start = time.time()
         self.drive_setup()
         self.results["gnome-setup install"] = f"pass ({int(time.time() - start)} s)"
+
+    def live_session_in_front(self) -> None:
+        """The person at the screen must see the autologin session, not a login prompt.
+
+        polkit grants liveuser the installer actions only while its session is active
+        (the foreground session on seat0), so a greeter in front also makes sysinstall
+        refuse gnome-setup's disk listing. Record the evidence, count it as a failure,
+        then bring the live session forward so the rest of the flow is still exercised.
+        """
+        sid = self.run("loginctl show-user liveuser -p Display --value", timeout=30).strip()
+        state = self.run(
+            "echo \"active VT: $(cat /sys/class/tty/tty0/active)\"; loginctl list-sessions --no-legend; "
+            "for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do "
+            "loginctl show-session \"$s\" -p Id -p Name -p Class -p Type -p TTY -p VTNr -p State -p Active "
+            "-p Remote -p Service -p Leader | paste -sd' '; done", timeout=60)
+        (self.work / "live-sessions.txt").write_text(state)
+        timeline = self.run(
+            "journalctl -b --no-pager -o short-monotonic | grep -iE "
+            "'gdm|logind|greeter|autologin|liveuser|seat0|plymouth|tty1|tty2|chvt|vt ' | head -n 1500", timeout=300)
+        (self.work / "live-gdm-timeline.txt").write_text(timeline)
+        active = self.run(f"loginctl show-session {sid} -p Active --value", timeout=30).strip() if sid else ""
+        log(f"  live session {sid or '?'} active={active or '?'}\n" + state)
+        if active == "yes":
+            self.results["live session in front"] = "pass"
+            return
+        self.shot("fail-greeter-in-front", "FAILURE: the screen shows a login prompt, not the live session")
+        self.results["live session in front"] = f"FAIL (session {sid or '?'} not active; see live-sessions.txt)"
+        if sid:
+            self.run(f"loginctl activate {sid}", timeout=60)
+            time.sleep(10)
+            self.shot("live-session-activated", "Live session brought forward by the test (workaround)")
 
     def drive_setup(self) -> None:
         user, app = "liveuser", GS_APP
@@ -879,6 +911,8 @@ def main() -> int:
         h.results["failure"] = str(e)
         status = 1
     finally:
+        if any(v.startswith("FAIL") for v in h.results.values()):
+            status = 1
         h.stop(timeout=30)
         (h.work / "results.json").write_text(json.dumps(h.results, indent=2) + "\n")
         print(json.dumps(h.results, indent=2), flush=True)
