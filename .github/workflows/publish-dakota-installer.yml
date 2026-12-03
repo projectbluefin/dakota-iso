@@ -97,6 +97,19 @@ jobs:
             --work "$WORK/e2e-usb" --boot-as usb \
             --flatpaks "$(cat output/dakota-installer.flatpak-apps)"
 
+      # Run 47136090649 lost its runner part-way through the GUI install, the
+      # first time both E2E targets (about 15 GB written each) sat next to the
+      # build's container storage. Neither is needed past this point.
+      - name: Free disk space for the GUI E2E
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          df -h / /mnt; free -g
+          sudo rm -f "$WORK/e2e-usb/target.raw"
+          sudo rm -rf "$WORK/build"
+          sudo podman system prune --all --force --volumes >/dev/null || true
+          df -h / /mnt; free -g
+
       # The same install as a person does it: gnome-setup's windows clicked
       # through (pointer and keys from QEMU, AT-SPI to read the screen), Reboot,
       # TPM unlock, gnome-initial-setup, first login, a bundled app opened.
