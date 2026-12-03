@@ -38,6 +38,20 @@ class SetupPageTest(unittest.TestCase):
     def test_erase_dialog_wins_over_disk_page_behind_it(self):
         self.assertEqual(gui.setup_page([node("Select a Disk"), node("Erase and Install", role="button")]), "erase")
 
+    def test_page_panel_names_when_no_distinctive_text(self):
+        frame = node("Setup", role="frame", path="0")
+        frame["ext"] = [0, 0, 900, 650]
+        self.assertEqual(gui.setup_page([frame, node("Language", role="panel", path="0.0")]), "language")
+        self.assertEqual(gui.setup_page([frame, node("Terms of Use", role="panel", path="0.0")]), "eula")
+
+    def test_off_screen_pages_do_not_count(self):
+        frame = node("Setup", role="frame", path="0")
+        frame["ext"] = [0, 0, 900, 650]
+        later = node("Install Now", role="button", path="0.9")
+        later["ext"] = [4500, 46, 900, 33]  # the page stack lays other pages out to the right
+        self.assertEqual(gui.setup_page([frame, node("Language", role="panel", path="0.0"), later]), "language")
+        self.assertEqual(gui.on_screen([frame, later]), [frame])
+
     def test_unknown(self):
         self.assertEqual(gui.setup_page([node("Something else")]), "unknown")
 

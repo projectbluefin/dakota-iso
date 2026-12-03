@@ -213,10 +213,33 @@ SETUP_PAGES = (
 )
 
 
+# Each page is a panel named after its title, which also tells them apart when
+# a page shows no distinctive text (the language search's placeholder is not exposed).
+SETUP_PANELS = {"Language": "language", "Keyboard Layout": "keyboard", "Disclaimer": "prerelease",
+                "Terms of Use": "eula", "Disk Selection": "disk"}
+
+
+def on_screen(nodes):
+    """Nodes inside the window: the page stack keeps every page's title "showing",
+    laid out side by side far off to the right (x = 900 ... 6300 in a 900 px window)."""
+    frame = top_frame(nodes)
+    if frame is None:
+        return nodes
+    fx, fy, fw, fh = frame["ext"]
+    return [n for n in nodes if not n.get("ext") or
+            (n["ext"][0] < fx + fw and n["ext"][0] + n["ext"][2] > fx and n["ext"][1] < fy + fh)]
+
+
 def setup_page(nodes) -> str:
+    nodes = on_screen(nodes)
     for page, texts in SETUP_PAGES:
         if any(has_text(nodes, t) for t in texts):
             return page
+    for n in nodes:
+        if n["role"] in ("panel", "page tab", "filler") and n["name"] in SETUP_PANELS:
+            return SETUP_PANELS[n["name"]]
+    if has_text(nodes, "English — United States"):
+        return "language"
     return "unknown"
 
 
@@ -589,12 +612,11 @@ class Harness:
                 nxt = button(nodes, "Next")
                 if nxt is not None:
                     self.act(user, app, "Next", nxt["role"])
-                elif page == "language":
-                    row = row_containing(nodes, "English (United States)") or row_containing(nodes, "English")
-                    if row is not None:
-                        self.click_node(nodes, row)
-                elif page == "keyboard":
-                    row = row_containing(nodes, "English (US)")
+                else:
+                    # Next waits for a choice: pick English, else the first row.
+                    want = "English — United States" if page == "language" else "English (US)"
+                    row = row_containing(on_screen(nodes), want) or next(
+                        (n for n in on_screen(nodes) if n["role"] == "list item" and n.get("ext")), None)
                     if row is not None:
                         self.click_node(nodes, row)
             elif page == "eula":
