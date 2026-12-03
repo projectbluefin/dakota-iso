@@ -83,13 +83,19 @@ Three rules for anyone changing these workflows:
   `tests/test_workflow_protected_environments.py` fails when a reader in any of
   these files reads a protected secret without one, and when a workflow outside
   that list reads a protected secret at all.
-- **The environment must exist before the workflow that names it.** GitHub creates a
-  missing environment on first use with no protection rules, so the repository
-  settings come first: create the environment, restrict it to `main`, copy the
-  secret to environment scope, merge the workflow change, and only then delete
-  the repository-scoped copies — those copies are what the publish lanes read
-  until they declare the environment, so deleting them earlier breaks the
-  nightly upload.
+- **Both gates are required, and the order still matters.** GitHub creates a
+  missing environment on first use with no protection rules, so every job that
+  reads a protected credential also carries
+  `if: github.ref == 'refs/heads/main'`. The reviewed workflow therefore refuses
+  a side-branch dispatch itself, and merging is safe even before the environments
+  exist. Still create the environments and restrict them to `main` before relying
+  on them: the environment is the gate GitHub enforces regardless of what a
+  side branch's copy of the workflow says, while the `if:` is code that copy can
+  edit away. Then copy the secret to environment scope, merge the workflow
+  change, and only then delete the repository-scoped copies — those copies are
+  what the publish lanes read until they declare the environment (and what any
+  side-branch workflow that drops the environment and the `if:` still reads), so
+  deleting them earlier breaks the nightly upload.
   See [`docs/r2-promotion.md`](r2-promotion.md) for the exact steps.
 
 The daily stats run and the nightly publish run are schedules on the default

@@ -81,6 +81,9 @@ jobs:
 
   publish:
     needs: [resolve, e2e]
+    # Refuse every ref but main in code as well: the environment is the primary
+    # gate, but GitHub creates a missing environment on first use with no
+    # protection rules, so this guard must hold before those settings exist.
     if: github.ref == 'refs/heads/main'
     # The R2 write credentials live at environment scope, so a side-branch
     # dispatch (which would run that branch's copy of this file) gets none.
