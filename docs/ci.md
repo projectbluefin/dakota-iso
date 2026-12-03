@@ -40,6 +40,7 @@ gh workflow run build-iso.yml --ref main
 | GUI Installer E2E | `scheduled-gui-installer.yml` | Weekly Wed 04:00 UTC, `workflow_dispatch` |
 | Btrfs seed fs-verity qualification | `btrfs-seed-verity.yml` | `workflow_dispatch` only (`image_ref`, default `dakota:testing`) — non-publishing gate 1 of #395 |
 | Prototype Raw Installer | `test-raw-installer.yml` | Installer-input PRs to main, `workflow_dispatch`; serial diagnostics only |
+| Dakota installer ISO (gnome-setup) | `publish-dakota-installer.yml` | Daily 06:00 UTC, `workflow_dispatch` (`skip_upload`), installer-input PRs (build + E2E, no upload): EROFS medium, scripted and user-level (`e2e-gui.py`, screenshots) E2E, then `dakota-installer-latest.iso` to R2 |
 | ShellCheck Lint + Pinned fetches | `lint.yml` | PRs to main, push to main |
 | Python Unit Tests | `test.yml` | PRs to main, push to main |
 | R2 Download Stats | `r2-download-stats.yml` | Daily 06:00 UTC, `workflow_dispatch` — counts public ISO downloads from R2 Data Access Logs; needs `CF_OBSERVABILITY_TOKEN` secret |
