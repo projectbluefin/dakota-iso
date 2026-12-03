@@ -43,6 +43,13 @@ jobs:
     # handed to it (#404). `environment` is a job-level key — GitHub Actions
     # has no step-level form, and a step-level key is rejected as invalid
     # workflow syntax.
+    #
+    # The `if:` is a code-level backstop: GitHub creates a missing environment
+    # on first use with no protection rules, so until a maintainer creates
+    # r2-production with its branch rule the environment alone would hand the
+    # credentials to a side-branch dispatch. This job refuses every ref but
+    # main itself, whether or not those settings exist yet.
+    if: github.ref == 'refs/heads/main'
     environment: r2-production
 
     strategy:

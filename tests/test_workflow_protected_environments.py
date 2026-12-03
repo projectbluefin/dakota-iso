@@ -158,6 +158,31 @@ def test_the_environment_sits_on_the_reader(workflow_name):
             )
 
 
+MAIN_ONLY_GUARD = "github.ref == 'refs/heads/main'"
+
+
+@pytest.mark.parametrize("workflow_name", sorted(EXPECTED_ENVIRONMENTS))
+def test_each_credential_reader_refuses_every_ref_but_main(workflow_name):
+    # A GitHub deployment environment only protects a job once a maintainer has
+    # created it with the "main only" deployment branch rule. Until then GitHub
+    # creates the missing environment on first use with no protection rules, so
+    # `environment:` alone would hand the credentials to a side-branch
+    # dispatch. The job's `if:` refuses every ref but main in the workflow
+    # file itself, which makes merging this change safe before the repository
+    # settings exist. Keep both gates: the environment remains the primary one.
+    workflow = _load(workflow_name)
+
+    for job_name in EXPECTED_ENVIRONMENTS[workflow_name]:
+        condition = " ".join(
+            str(workflow["jobs"][job_name].get("if") or "").split()
+        ).replace('"', "'")
+        assert MAIN_ONLY_GUARD in condition, (
+            f"job {job_name!r} in {workflow_name} reads a protected credential but "
+            f"does not refuse non-main refs in code; expected an if: containing "
+            f"{MAIN_ONLY_GUARD!r}, got {condition!r}"
+        )
+
+
 def test_no_workflow_declares_a_step_level_environment():
     # GitHub Actions defines `environment` only under `jobs.<job_id>`. A
     # step-level key is not a narrower gate — it is invalid workflow syntax,
