@@ -33,16 +33,74 @@ gh workflow run build-iso.yml --ref main
 
 | Workflow | File | Trigger |
 |---|---|---|
-| Dakota Build & Publish | `build-iso.yml` | Daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`) |
-| Utah Build & Publish | `build-iso-utah.yml` | Monthly 8th 04:00 UTC, `workflow_dispatch` (bluefin entries retired in #228) |
+| Dakota Build & Publish | `build-iso.yml` | Daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`); reads the R2 credentials from the `r2-production` environment |
+| Utah Build & Publish | `build-iso-utah.yml` | Monthly 8th 04:00 UTC, `workflow_dispatch` (bluefin entries retired in #228); reads the R2 credentials from the `r2-production` environment |
+| Publish Utah installer medium | `publish-utah-installer.yml` | Monthly 8th 05:00 UTC, `workflow_dispatch` (`skip_upload`, `iso`); signs `utah-installer-latest.raw.xz` and `.iso` and reads the R2 credentials from the `r2-production` environment |
 | LUKS E2E Test | `test-luks-install.yml` | Push to main (docs ignored), weekly Mon 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | Plain Install E2E | `test-plain-install.yml` | Push to main (docs ignored), merge queue (stable leg only), PRs (the `Plain E2E gate` check only), weekly Tue 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | GUI Installer E2E | `scheduled-gui-installer.yml` | Weekly Wed 04:00 UTC, `workflow_dispatch` |
 | Btrfs seed fs-verity qualification | `btrfs-seed-verity.yml` | `workflow_dispatch` only (`image_ref`, default `dakota:testing`) — non-publishing gate 1 of #395 |
 | ShellCheck Lint + Pinned fetches | `lint.yml` | PRs to main, push to main |
 | Python Unit Tests | `test.yml` | PRs to main, push to main |
-| R2 Download Stats | `r2-download-stats.yml` | Daily 06:00 UTC, `workflow_dispatch` — counts public ISO downloads from R2 Data Access Logs; needs `CF_OBSERVABILITY_TOKEN` secret |
+| R2 Download Stats | `r2-download-stats.yml` | Daily 06:00 UTC, `workflow_dispatch` — counts public ISO downloads from R2 Data Access Logs; reads the `CF_OBSERVABILITY_TOKEN` secret from the `r2-observability` environment |
 | Re-run E2E infra failures | `rerun-e2e-infra-failures.yml` | `workflow_run` of the four E2E lanes (Dakota build, Utah build, LUKS, Plain); `workflow_dispatch` with `run_id` classifies only |
+
+### Protected deployment environments for the release tools (2026-11-25)
+
+Five workflows read long-lived Cloudflare credentials, and all five take a
+`workflow_dispatch`. Every reader now sits behind a GitHub deployment
+environment:
+
+| Workflow | Reader | Environment | Secret it reads |
+|---|---|---|---|
+| `r2-download-stats.yml` | `count` job | `r2-observability` | `CF_OBSERVABILITY_TOKEN` |
+| `promote-release.yml` | `promote` job | `r2-production` | `RCLONE_CONFIG_R2_ACCESS_KEY_ID`, `RCLONE_CONFIG_R2_SECRET_ACCESS_KEY`, `RCLONE_CONFIG_R2_ENDPOINT` |
+| `build-iso.yml` | `build-and-publish` job | `r2-production` | the same three |
+| `build-iso-utah.yml` | `build-and-publish` job | `r2-production` | the same three |
+| `publish-utah-installer.yml` | `publish` job | `r2-production` | the same three |
+
+The reason is the dispatch model. A `workflow_dispatch` needs the workflow file to
+exist on the default branch, but the run then executes the copy of the workflow on
+the branch you picked. A collaborator with write access could put altered workflow
+code on a side branch, dispatch it, and read credentials that live at repository
+scope. With the credentials at environment scope and the environment's deployment
+branch rule set to `main` only, that dispatch gets no credentials at all. The two
+publish lanes carry the environment on their `build-and-publish` job, because
+`environment:` is a job-level key: GitHub Actions has no step-level form. The
+cost of that is that a dispatch from any other branch is refused the
+environment and the whole job does not run — not just the upload step.
+
+Three rules for anyone changing these workflows:
+
+- **`environment:` is job-level only.** GitHub Actions defines it under
+  `jobs.<job_id>`, never under a step. A step-level `environment:` is not a
+  narrower gate, it is invalid workflow syntax, and GitHub rejects the whole
+  workflow file ("Unexpected value 'environment'") — both ISO publish
+  workflows stopped running that way (#407). Put the environment on the job
+  that reads the credential; `tests/test_workflow_protected_environments.py`
+  fails on a step-level key in any workflow.
+- **A new job or step that reads a credential needs an environment that gates it.**
+  `tests/test_workflow_protected_environments.py` fails when a reader in any of
+  these files reads a protected secret without one, and when a workflow outside
+  that list reads a protected secret at all.
+- **Both gates are required, and the order still matters.** GitHub creates a
+  missing environment on first use with no protection rules, so every job that
+  reads a protected credential also carries
+  `if: github.ref == 'refs/heads/main'`. The reviewed workflow therefore refuses
+  a side-branch dispatch itself, and merging is safe even before the environments
+  exist. Still create the environments and restrict them to `main` before relying
+  on them: the environment is the gate GitHub enforces regardless of what a
+  side branch's copy of the workflow says, while the `if:` is code that copy can
+  edit away. Then copy the secret to environment scope, merge the workflow
+  change, and only then delete the repository-scoped copies — those copies are
+  what the publish lanes read until they declare the environment (and what any
+  side-branch workflow that drops the environment and the `if:` still reads), so
+  deleting them earlier breaks the nightly upload.
+  See [`docs/r2-promotion.md`](r2-promotion.md) for the exact steps.
+
+The daily stats run and the nightly publish run are schedules on the default
+branch, so the `main`-only rule does not block them — and neither environment
+may require an approving reviewer, because a scheduled run cannot collect one.
 
 ### CI alert cancellation handling (2026-11-14)
 
