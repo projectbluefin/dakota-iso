@@ -522,7 +522,7 @@ class TestBuildLiveSquashfsExecution(BuildLiveSquashfsHarness):
         self.assertIn("composeFsBackend=false", res.stdout)
 
     def test_compression_release_sets_high_compression_level(self):
-        """SUPERISO_COMPRESSION=release sets zstd level 15 and 1M block size."""
+        """SUPERISO_COMPRESSION=release sets zstd level 19 and 1M block size."""
         out_sfs = self.sandbox / "output" / "dakota.sfs"
         out_tar = self.sandbox / "output" / "dakota.tar"
         res = self.run_script(
@@ -536,7 +536,7 @@ class TestBuildLiveSquashfsExecution(BuildLiveSquashfsHarness):
         calls = self.recorded_calls()
         mksfs_calls = [c for c in calls if c.startswith("mksquashfs ")]
         self.assertEqual(len(mksfs_calls), 1)
-        self.assertIn("-Xcompression-level 15", mksfs_calls[0])
+        self.assertIn("-Xcompression-level 19", mksfs_calls[0])
         self.assertIn("-b 1048576", mksfs_calls[0])
 
 
