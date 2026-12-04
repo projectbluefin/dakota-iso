@@ -92,6 +92,8 @@ add_remote flathub
 # INSTALLER_CHANNEL controls which bundle to pull from the pinned release:
 #   stable (default) → org.bootcinstaller.Installer.flatpak
 #   dev              → Devel-branded bundle from the same versioned release
+#   none             → no installer app: the media brings its own installer
+#                      (the btrfs seed ISO, whose installer ships in dakota)
 # Source: tuna-os/bootc-installer — the sole upstream for bootc-installer and
 # its fisherman backend. projectbluefin/bootc-installer and
 # projectbluefin/fisherman are retired; there is no fallback repo (the old
@@ -112,67 +114,69 @@ add_remote flathub
 # differ from the reviewed lock instead of trusting whatever the moving
 # /releases/latest/ redirect serves. scripts/bump-installer-bundle.sh
 # rewrites the lock for a new upstream release.
-INSTALLER_REPO="tuna-os/bootc-installer"
-FLATPAK_FILENAME="org.bootcinstaller.Installer.flatpak"
-if [[ "${INSTALLER_CHANNEL:-stable}" == "dev" ]]; then
-    FLATPAK_FILENAME="org.bootcinstaller.Installer.Devel.flatpak"
-fi
-INSTALLER_LOCK_DIR="${BASH_SOURCE[0]%/*}"
-[[ "${INSTALLER_LOCK_DIR}" == "${BASH_SOURCE[0]}" ]] && INSTALLER_LOCK_DIR="."
-INSTALLER_LOCK="${INSTALLER_LOCK_DIR}/installer-bundle.lock"
-INSTALLER_TAG=$(sed -n 's/^tag=//p' "${INSTALLER_LOCK}" | head -1)
-INSTALLER_SHA256=$(sed -n "s/^${FLATPAK_FILENAME}=//p" "${INSTALLER_LOCK}" | head -1)
-if [[ -z "${INSTALLER_TAG}" || ! "${INSTALLER_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
-    echo "ERROR: ${INSTALLER_LOCK} must pin tag= and ${FLATPAK_FILENAME}=<sha256>" >&2
-    exit 1
-fi
-PRIMARY_URL="https://github.com/${INSTALLER_REPO}/releases/download/${INSTALLER_TAG}/${FLATPAK_FILENAME}"
-curl --retry 3 --fail --location \
-    "${PRIMARY_URL}" \
-    -o /tmp/tuna-installer.flatpak
-if ! echo "${INSTALLER_SHA256}  /tmp/tuna-installer.flatpak" | sha256sum --check --quiet --strict -; then
-    rm -f /tmp/tuna-installer.flatpak
-    echo "ERROR: ${FLATPAK_FILENAME} from ${INSTALLER_TAG} does not match the SHA-256 in ${INSTALLER_LOCK}" >&2
-    exit 1
-fi
-INSTALLER_APP_ID="org.bootcinstaller.Installer"
-[[ "${INSTALLER_CHANNEL:-stable}" == "dev" ]] && INSTALLER_APP_ID="org.bootcinstaller.Installer.Devel"
-
-# Import the bundle into a temporary local repo and install from there.
-# flatpak install --bundle in a container build (no running flatpak system
-# daemon) only creates the installer-origin: remote ref — it does NOT create
-# the deploy/ ref that flatpak run/list require.  Installing from a local
-# file:// remote goes through the full deploy pipeline and correctly creates
-# the deploy/ ref so the app is visible and runnable.
-INSTALLER_LOCAL_REPO="/tmp/installer-local-repo"
-ostree init --repo="${INSTALLER_LOCAL_REPO}" --mode=archive-z2
-flatpak build-import-bundle "${INSTALLER_LOCAL_REPO}" /tmp/tuna-installer.flatpak
-rm -f /tmp/tuna-installer.flatpak
-flatpak remote-add --system --no-gpg-verify installer-local "file://${INSTALLER_LOCAL_REPO}"
-flatpak install --system --noninteractive installer-local "${INSTALLER_APP_ID}" || \
-    flatpak update --system --noninteractive "${INSTALLER_APP_ID}"
-flatpak remote-delete --system --force installer-local || true
-rm -rf "${INSTALLER_LOCAL_REPO}"
-
-# flatpak install inside a container build (no flatpak-system-helper daemon)
-# creates the deployment directory but omits the 'active' symlink inside the
-# branch directory, leaving the app unreachable to 'flatpak run'/'flatpak list'.
-# Reproduce the symlink that a normal installation would create.
-_app_arch_dir="/var/lib/flatpak/app/${INSTALLER_APP_ID}/x86_64"
-for _branch_dir in "${_app_arch_dir}"/*/; do
-    _branch_dir="${_branch_dir%/}"
-    [[ -d "${_branch_dir}" ]] || continue
-    if [[ ! -L "${_branch_dir}/active" ]]; then
-        # Find the single deployment hash directory
-        _hash=$(find "${_branch_dir}" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | head -1)
-        if [[ -n "${_hash}" ]]; then
-            ln -sfn "${_hash}" "${_branch_dir}/active"
-            echo "Created active symlink: ${_branch_dir}/active → ${_hash}"
-        fi
+if [[ "${INSTALLER_CHANNEL:-stable}" != none ]]; then
+    INSTALLER_REPO="tuna-os/bootc-installer"
+    FLATPAK_FILENAME="org.bootcinstaller.Installer.flatpak"
+    if [[ "${INSTALLER_CHANNEL:-stable}" == "dev" ]]; then
+        FLATPAK_FILENAME="org.bootcinstaller.Installer.Devel.flatpak"
     fi
-done
+    INSTALLER_LOCK_DIR="${BASH_SOURCE[0]%/*}"
+    [[ "${INSTALLER_LOCK_DIR}" == "${BASH_SOURCE[0]}" ]] && INSTALLER_LOCK_DIR="."
+    INSTALLER_LOCK="${INSTALLER_LOCK_DIR}/installer-bundle.lock"
+    INSTALLER_TAG=$(sed -n 's/^tag=//p' "${INSTALLER_LOCK}" | head -1)
+    INSTALLER_SHA256=$(sed -n "s/^${FLATPAK_FILENAME}=//p" "${INSTALLER_LOCK}" | head -1)
+    if [[ -z "${INSTALLER_TAG}" || ! "${INSTALLER_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "ERROR: ${INSTALLER_LOCK} must pin tag= and ${FLATPAK_FILENAME}=<sha256>" >&2
+        exit 1
+    fi
+    PRIMARY_URL="https://github.com/${INSTALLER_REPO}/releases/download/${INSTALLER_TAG}/${FLATPAK_FILENAME}"
+    curl --retry 3 --fail --location \
+        "${PRIMARY_URL}" \
+        -o /tmp/tuna-installer.flatpak
+    if ! echo "${INSTALLER_SHA256}  /tmp/tuna-installer.flatpak" | sha256sum --check --quiet --strict -; then
+        rm -f /tmp/tuna-installer.flatpak
+        echo "ERROR: ${FLATPAK_FILENAME} from ${INSTALLER_TAG} does not match the SHA-256 in ${INSTALLER_LOCK}" >&2
+        exit 1
+    fi
+    INSTALLER_APP_ID="org.bootcinstaller.Installer"
+    [[ "${INSTALLER_CHANNEL:-stable}" == "dev" ]] && INSTALLER_APP_ID="org.bootcinstaller.Installer.Devel"
 
-flatpak override --system --filesystem=/etc:ro "${INSTALLER_APP_ID}"
+    # Import the bundle into a temporary local repo and install from there.
+    # flatpak install --bundle in a container build (no running flatpak system
+    # daemon) only creates the installer-origin: remote ref — it does NOT create
+    # the deploy/ ref that flatpak run/list require.  Installing from a local
+    # file:// remote goes through the full deploy pipeline and correctly creates
+    # the deploy/ ref so the app is visible and runnable.
+    INSTALLER_LOCAL_REPO="/tmp/installer-local-repo"
+    ostree init --repo="${INSTALLER_LOCAL_REPO}" --mode=archive-z2
+    flatpak build-import-bundle "${INSTALLER_LOCAL_REPO}" /tmp/tuna-installer.flatpak
+    rm -f /tmp/tuna-installer.flatpak
+    flatpak remote-add --system --no-gpg-verify installer-local "file://${INSTALLER_LOCAL_REPO}"
+    flatpak install --system --noninteractive installer-local "${INSTALLER_APP_ID}" || \
+        flatpak update --system --noninteractive "${INSTALLER_APP_ID}"
+    flatpak remote-delete --system --force installer-local || true
+    rm -rf "${INSTALLER_LOCAL_REPO}"
+
+    # flatpak install inside a container build (no flatpak-system-helper daemon)
+    # creates the deployment directory but omits the 'active' symlink inside the
+    # branch directory, leaving the app unreachable to 'flatpak run'/'flatpak list'.
+    # Reproduce the symlink that a normal installation would create.
+    _app_arch_dir="/var/lib/flatpak/app/${INSTALLER_APP_ID}/x86_64"
+    for _branch_dir in "${_app_arch_dir}"/*/; do
+        _branch_dir="${_branch_dir%/}"
+        [[ -d "${_branch_dir}" ]] || continue
+        if [[ ! -L "${_branch_dir}/active" ]]; then
+            # Find the single deployment hash directory
+            _hash=$(find "${_branch_dir}" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | head -1)
+            if [[ -n "${_hash}" ]]; then
+                ln -sfn "${_hash}" "${_branch_dir}/active"
+                echo "Created active symlink: ${_branch_dir}/active → ${_hash}"
+            fi
+        fi
+    done
+
+    flatpak override --system --filesystem=/etc:ro "${INSTALLER_APP_ID}"
+fi
 
 # ── Reconcile Flathub apps against the wanted list ───────────────────────────
 # In debug mode, skip the full Flathub app list to keep builds fast.
@@ -238,6 +242,85 @@ done
 
 # Prune unused runtimes left behind by removals
 flatpak uninstall --system --noninteractive --unused || true
+
+# Drop Locale extensions. The Flathub list above uses --no-related to skip them,
+# but the installer bundle install has to keep related refs (it is what brings
+# GL.default and codecs-extra), so it also pulls org.gnome.Platform.Locale with
+# every language: ~0.2 GB of compressed squashfs. The installed system gets
+# Locale extensions back on its first `flatpak update`.
+readarray -t LOCALE_REFS < <(flatpak list --system --runtime --columns=ref 2>/dev/null \
+    | grep -E '^[^/]+\.Locale/' || true)
+if (( ${#LOCALE_REFS[@]} )); then
+    echo "Removing Locale extensions: ${LOCALE_REFS[*]}"
+    flatpak uninstall --system --noninteractive "${LOCALE_REFS[@]}"
+fi
+
+# ── Graphics driver and codec extensions for every shipped runtime ───────────
+# --no-related also skips the Mesa driver (GL.default) and codecs-extra that a
+# runtime needs at run time. Only the runtime the installer bundle pulls in got
+# them, so apps on any other runtime (GNOME 51 apps while the installer is on
+# GNOME 50) started without hardware GL and without codecs-extra until the
+# first `flatpak update`. Read each installed runtime's metadata and install
+# the GL.default and codecs-extra branches it names.
+#
+# Of the GL versions a runtime accepts ("26.08;26.08-extra;1.4"), take the
+# -extra one: when both are installed flatpak mounts -extra, so the plain
+# branch would only cost squashfs space (~21 MB compressed per version).
+runtime_extension_refs() {
+    local line sec="" key val v gl="" gl_single="" codecs=""
+    local -a versions
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        if [[ "${line}" == \[*\] ]]; then sec="${line}"; continue; fi
+        [[ "${line}" =~ ^([A-Za-z-]+)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+        key="${BASH_REMATCH[1]}" val="${BASH_REMATCH[2]}"
+        case "${sec}|${key}" in
+            "[Extension org.freedesktop.Platform.GL]|versions")
+                IFS=';' read -ra versions <<< "${val}"
+                gl="${versions[0]}"
+                for v in "${versions[@]}"; do
+                    if [[ "${v}" == *-extra ]]; then gl="${v}"; break; fi
+                done
+                ;;
+            "[Extension org.freedesktop.Platform.GL]|version") gl_single="${val}" ;;
+            "[Extension org.freedesktop.Platform.codecs-extra]|version") codecs="${val}" ;;
+        esac
+    done < "$1"
+    gl="${gl:-${gl_single}}"
+    if [[ -n "${gl}" ]]; then echo "gl org.freedesktop.Platform.GL.default//${gl}"; fi
+    if [[ -n "${codecs}" ]]; then echo "codecs org.freedesktop.Platform.codecs-extra//${codecs}"; fi
+}
+declare -A SEEN_EXT=()
+GL_EXT=() CODEC_EXT=()
+for meta in /var/lib/flatpak/runtime/*/x86_64/*/active/metadata; do
+    [[ -f "${meta}" ]] || continue
+    while read -r kind ref; do
+        [[ -n "${SEEN_EXT[${ref}]:-}" ]] && continue
+        SEEN_EXT[${ref}]=1
+        if [[ "${kind}" == gl ]]; then GL_EXT+=("${ref}"); else CODEC_EXT+=("${ref}"); fi
+    done < <(runtime_extension_refs "${meta}")
+done
+EXT_LIST=("${GL_EXT[@]}" "${CODEC_EXT[@]}")
+if (( ${#EXT_LIST[@]} )); then
+    echo "Installing runtime extensions: ${EXT_LIST[*]}"
+    flatpak install --system --noninteractive --no-related --or-update flathub "${EXT_LIST[@]}"
+fi
+
+# Drop plain GL.default branches whose -extra twin is installed (the installer
+# bundle's related refs bring both); flatpak would never mount them.
+readarray -t RUNTIME_REFS < <(flatpak list --system --runtime --columns=ref 2>/dev/null || true)
+PLAIN_GL=()
+for ref in "${RUNTIME_REFS[@]}"; do
+    [[ "${ref}" =~ ^org\.freedesktop\.Platform\.GL\.default/[^/]+/([^/]+)$ ]] || continue
+    branch="${BASH_REMATCH[1]}"
+    [[ "${branch}" == *-extra ]] && continue
+    if [[ " ${RUNTIME_REFS[*]} " == *" ${ref}-extra "* ]]; then
+        PLAIN_GL+=("${ref}")
+    fi
+done
+if (( ${#PLAIN_GL[@]} )); then
+    echo "Removing GL.default branches shadowed by -extra: ${PLAIN_GL[*]}"
+    flatpak uninstall --system --noninteractive "${PLAIN_GL[@]}"
+fi
 
 # ── Save flatpak repo to build cache for next build ──────────────────────────
 echo "Saving flatpak repo to build cache..."

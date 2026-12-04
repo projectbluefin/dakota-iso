@@ -187,7 +187,7 @@ the ISO or squash Utah's required ostree layers.
 ### CI uses `SUPERISO_COMPRESSION=release` (2026-06)
 
 The `build-iso.yml` CI workflow sets `SUPERISO_COMPRESSION=release` in the squashfs build
-step, producing zstd-15 compression. Local `just iso-sd-boot` defaults to `compression=fast`
+step, producing zstd-19 compression. Local `just iso-sd-boot` defaults to `compression=fast`
 (zstd-3). For production ISOs destined for R2, always use release compression:
 ```bash
 just compression=release iso-sd-boot dakota

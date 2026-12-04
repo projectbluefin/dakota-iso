@@ -39,10 +39,26 @@ gh workflow run build-iso.yml --ref main
 | Plain Install E2E | `test-plain-install.yml` | Push to main (docs ignored), merge queue (stable leg only), PRs (the `Plain E2E gate` check only), weekly Tue 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | GUI Installer E2E | `scheduled-gui-installer.yml` | Weekly Wed 04:00 UTC, `workflow_dispatch` |
 | Btrfs seed fs-verity qualification | `btrfs-seed-verity.yml` | `workflow_dispatch` only (`image_ref`, default `dakota:testing`) — non-publishing gate 1 of #395 |
+| Prototype Raw Installer | `test-raw-installer.yml` | Installer-input PRs to main, `workflow_dispatch`; serial diagnostics only |
+| Dakota installer ISO (gnome-setup) | `publish-dakota-installer.yml` | Daily 06:00 UTC, `workflow_dispatch` (`skip_upload`), installer-input PRs (build + E2E, no upload): EROFS medium, scripted and user-level (`e2e-gui.py`, screenshots) E2E, then `dakota-installer-latest.iso` to R2 |
 | ShellCheck Lint + Pinned fetches | `lint.yml` | PRs to main, push to main |
 | Python Unit Tests | `test.yml` | PRs to main, push to main |
 | R2 Download Stats | `r2-download-stats.yml` | Daily 06:00 UTC, `workflow_dispatch` — counts public ISO downloads from R2 Data Access Logs; needs `CF_OBSERVABILITY_TOKEN` secret |
 | Re-run E2E infra failures | `rerun-e2e-infra-failures.yml` | `workflow_run` of the four E2E lanes (Dakota build, Utah build, LUKS, Plain); `workflow_dispatch` with `run_id` classifies only |
+
+### Prototype raw medium boot (2026-11-22)
+
+Copy-on-write QEMU disks protect the host image but still appear writable to
+the guest. `image-installer/test-raw-boot.sh` attaches the unmodified prototype
+as a read-only disk and disables networking; it requires `DAKOTA_LIVE_READY`
+on the serial console. This is a boot smoke check, not the GUI install,
+recovery, or installed-boot gate. The workflow never publishes the image or
+touches the Fisherman ISO.
+
+Ubuntu's hosted runner returned no root `PARTTYPE` from `lsblk` even with
+blkid probing enabled. The raw builder fills missing loop partition types
+from `sfdisk --json` on the parent disk and leaves bootc's UUID validation in
+place. It does not replace reported types or change the installed tools.
 
 ### CI alert cancellation handling (2026-11-14)
 
@@ -552,7 +568,7 @@ unified VFS-embedded ISO.
 ### Release compression for production ISOs (2026-06)
 
 `scripts/build-live-squashfs.sh` defaults to zstd level 3 (`SUPERISO_COMPRESSION=fast`).
-CI sets `SUPERISO_COMPRESSION=release` (zstd-15, 1M blocks) in the squashfs build step —
+CI sets `SUPERISO_COMPRESSION=release` (zstd-19, 1M blocks) in the squashfs build step —
 this produces ~20% smaller ISOs at ~5× longer squashfs build time. Always use `release`
 for ISOs published to R2. Use `fast` only for local testing.
 
@@ -566,7 +582,7 @@ the step still declares `SUPERISO_COMPRESSION: release`.
 sudo-rs always enables `env_reset` and does not implement `-E`/`--preserve-env`
 — the flag is accepted but the step environment never reaches
 `scripts/build-live-squashfs.sh`. The script fell back to its `fast` default
-(zstd-3, 128 KB blocks) instead of `release` (zstd-15, 1 MB), growing the
+(zstd-3, 128 KB blocks) instead of `release` (zstd-19, 1 MB), growing the
 squashfs 5.5 GB → 6.2 GB and the ISO 5.6 GB → 6.3 GB — still under the ≤6.5 GB
 single-copy target, but ~0.7 GB larger than a release build should be.
 `SUPERISO_TMPDIR=/var/iso-build` is dropped by the same mechanism, silently

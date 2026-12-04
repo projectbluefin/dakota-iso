@@ -1,0 +1,195 @@
+name: Build, test and publish the Dakota installer ISO (gnome-setup)
+
+# The Dakota ISO that installs with GNOME STF's gnome-setup driving
+# systemd-sysinstall (#413, #394), published as
+# https://projectbluefin.dev/dakota-installer-latest.iso:
+#
+#   1. signature-verify ghcr.io/projectbluefin/dakota-nvidia:stable (the
+#      unified NVIDIA image; non-NVIDIA installs rebase on first update) and
+#      build the installer image and the raw medium (image-installer/);
+#   2. bake the offline Flatpak set (live/src/flatpaks) into the medium's
+#      /var and pack its root as EROFS with LZMA plus an El Torito catalog
+#      (image-installer/build-erofs-medium.sh): one file that boots as a USB
+#      stick and as an optical disc, smaller than the squashfs ISO;
+#   3. E2E (image-installer/e2e-medium.py): boot it as a USB stick with a TPM,
+#      run gnome-setup's install steps (systemd-sysinstall, post-install,
+#      recovery key), then boot the installed disk alone and check the root,
+#      fs-verity, the Flatpaks and the display manager; then the same as a
+#      user (image-installer/e2e-gui.py): gnome-setup's windows, Reboot, TPM
+#      unlock, gnome-initial-setup, first login, a bundled app, screenshots;
+#   4. only then sign the checksum keylessly and upload, rotating three
+#      backups. Secure Boot must be off until a signed chain is on the medium.
+#
+# Pull requests that touch it build and E2E without uploading.
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: Build and E2E, but do not upload to R2 (dry run)
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/publish-dakota-installer.yml
+      - image-installer/**
+      - '!image-installer/utah/**'
+      - live/src/install-flatpaks.sh
+      - live/src/flatpaks
+
+permissions: {}
+
+concurrency:
+  group: publish-dakota-installer-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      id-token: write  # keyless cosign signing of the checksum
+    env:
+      WORK: /mnt/dakota-installer
+      BASE: dakota-installer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Install just
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11 (just)
+        with:
+          tool: just
+      - name: Prepare host (podman storage and work dir on /mnt, QEMU, KVM, swtpm)
+        timeout-minutes: 40
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update
+          sudo apt-get install -y podman skopeo jq cpio qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools rclone
+          # Ubuntu confines swtpm to libvirt's paths with AppArmor (utah-image-installer.yml).
+          if [[ -f /etc/apparmor.d/usr.bin.swtpm ]]; then sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true; fi
+          sudo mkdir -p /mnt/containers /var/lib/containers "$WORK"
+          sudo mount --bind /mnt/containers /var/lib/containers
+          test -c /dev/kvm && sudo chmod a+rw /dev/kvm
+          df -h / /mnt
+
+      - name: Build the installer ISO
+        id: build
+        timeout-minutes: 120
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          sudo env -u XDG_RUNTIME_DIR "PATH=$PATH" just installer-iso "$WORK/build"
+          sudo chown -R "$USER" output
+          ls -l output/
+          echo "Built in $(( $(date +%s) - start )) s"
+          df -h / /mnt
+
+      - name: E2E — USB boot, gnome-setup install, installed boot
+        timeout-minutes: 75
+        run: |
+          set -euo pipefail
+          sudo python3 image-installer/e2e-medium.py --iso output/dakota-installer.iso \
+            --work "$WORK/e2e-usb" --boot-as usb \
+            --flatpaks "$(cat output/dakota-installer.flatpak-apps)"
+
+      # Run 47136090649 lost its runner part-way through the GUI install, the
+      # first time both E2E targets (about 15 GB written each) sat next to the
+      # build's container storage. Neither is needed past this point.
+      - name: Free disk space for the GUI E2E
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          df -h / /mnt; free -g
+          sudo rm -f "$WORK/e2e-usb/target.raw"
+          sudo rm -rf "$WORK/build"
+          sudo podman system prune --all --force --volumes >/dev/null || true
+          df -h / /mnt; free -g
+
+      # The same install as a person does it: gnome-setup's windows clicked
+      # through (pointer and keys from QEMU, AT-SPI to read the screen), Reboot,
+      # TPM unlock, gnome-initial-setup, first login, a bundled app opened.
+      # Runs even when the scripted E2E failed, for its screenshots.
+      - name: E2E — as a user (gnome-setup windows, first boot, first login)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 100
+        run: |
+          set -euo pipefail
+          sudo python3 image-installer/e2e-gui.py --iso output/dakota-installer.iso \
+            --work "$WORK/e2e-gui" --boot-as usb \
+            --flatpaks "$(cat output/dakota-installer.flatpak-apps)"
+
+      - name: Upload E2E logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dakota-installer-e2e
+          path: |
+            /mnt/dakota-installer/e2e-usb/*.log
+            /mnt/dakota-installer/e2e-usb/results.json
+            /mnt/dakota-installer/e2e-gui/*.log
+            /mnt/dakota-installer/e2e-gui/*.json
+            /mnt/dakota-installer/e2e-gui/*.txt
+            /mnt/dakota-installer/e2e-gui/screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Checksum
+        id: checksum
+        run: |
+          set -euo pipefail
+          mv output/dakota-installer.iso "output/${BASE}-latest.iso"
+          (cd output && sha256sum "${BASE}-latest.iso" > "${BASE}-latest.iso-CHECKSUM")
+          bytes=$(stat -c %s "output/${BASE}-latest.iso")
+          echo "size_gib=$(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1073741824 }')" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Dakota installer ISO (gnome-setup)"
+            echo "- size: $bytes bytes ($(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1e9 }') GB)"
+            echo "- sha256: $(cut -d' ' -f1 "output/${BASE}-latest.iso-CHECKSUM")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Same scheme as build-iso.yml (#220, #360).
+      - name: Sign the checksum (keyless cosign)
+        if: ${{ github.event_name != 'pull_request' && inputs.skip_upload != true }}
+        env:
+          CHECKSUM: output/dakota-installer-latest.iso-CHECKSUM
+        run: |
+          set -euo pipefail
+          cosign sign-blob --yes --bundle "${CHECKSUM}.sigstore.json" "$CHECKSUM"
+          cosign sign-blob --yes --new-bundle-format=false --use-signing-config=false \
+            --output-signature "${CHECKSUM}.sig" --output-certificate "${CHECKSUM}.pem" "$CHECKSUM"
+
+      - name: Upload to Cloudflare R2 (rotating three backups)
+        if: ${{ github.event_name != 'pull_request' && inputs.skip_upload != true }}
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_REGION: auto
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.RCLONE_CONFIG_R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.RCLONE_CONFIG_R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.RCLONE_CONFIG_R2_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          files="$(rclone lsf R2:testing --files-only || true)"
+          for i in 2 1; do
+            for suffix in "" -CHECKSUM; do
+              src="${BASE}-backup-${i}.iso${suffix}" dst="${BASE}-backup-$((i + 1)).iso${suffix}"
+              if grep -qxF "$src" <<<"$files"; then
+                rclone moveto --s3-no-check-bucket "R2:testing/${src}" "R2:testing/${dst}"
+              fi
+            done
+          done
+          for suffix in "" -CHECKSUM; do
+            if grep -qxF "${BASE}-latest.iso${suffix}" <<<"$files"; then
+              rclone copyto --s3-no-check-bucket "R2:testing/${BASE}-latest.iso${suffix}" "R2:testing/${BASE}-backup-1.iso${suffix}"
+            fi
+          done
+          for f in "${BASE}-latest.iso" "${BASE}-latest.iso-CHECKSUM" "${BASE}-latest.iso-CHECKSUM.sigstore.json" \
+                   "${BASE}-latest.iso-CHECKSUM.sig" "${BASE}-latest.iso-CHECKSUM.pem"; do
+            rclone copyto --log-level INFO --s3-no-check-bucket "output/${f}" "R2:testing/${f}"
+          done
+          echo "- [${BASE}-latest.iso](https://projectbluefin.dev/${BASE}-latest.iso) (${{ steps.checksum.outputs.size_gib }} GiB)" >> "$GITHUB_STEP_SUMMARY"

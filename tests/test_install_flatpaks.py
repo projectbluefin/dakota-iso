@@ -165,7 +165,8 @@ class InstallFlatpaksHarness(unittest.TestCase):
         # flatpak: records every call. Installing the installer from the
         # local repo lays out a deployment without the `active` symlink, the
         # way a daemon-less container build does. `list` prints
-        # $STUB_INSTALLED. STUB_FAIL_MATCH makes any call whose argv contains
+        # $STUB_INSTALLED; `list --runtime` prints $STUB_RUNTIMES (refs) when
+        # set. STUB_FAIL_MATCH makes any call whose argv contains
         # that string fail.
         self._stub("flatpak", """
             echo "flatpak $*" >>"$STUB_CALLS"
@@ -186,7 +187,13 @@ class InstallFlatpaksHarness(unittest.TestCase):
                         mkdir -p "$SANDBOX_ROOT/var/lib/flatpak/app/$app/x86_64/master/abc123"
                     fi
                     ;;
-                list) cat "$STUB_INSTALLED" ;;
+                list)
+                    if [[ " $* " == *" --runtime "* ]]; then
+                        [[ -n "${STUB_RUNTIMES:-}" ]] && cat "$STUB_RUNTIMES"
+                    else
+                        cat "$STUB_INSTALLED"
+                    fi
+                    ;;
                 uninstall)
                     if [[ " $* " == *" --unused "* && -n "${STUB_DROP_REPO_ON_PRUNE:-}" ]]; then
                         rm -rf "$SANDBOX_ROOT/var/lib/flatpak/repo"
@@ -264,6 +271,15 @@ class TestInstallerChannel(InstallFlatpaksHarness):
         self.assertIn("remote-delete --system --force installer-local", calls)
         self.assertFalse((self.root / "tmp/installer-local-repo").exists(), "local import repo left behind")
         self.assertFalse((self.root / "tmp/tuna-installer.flatpak").exists(), "downloaded bundle left behind")
+
+    def test_none_channel_installs_no_installer_app_but_still_the_list(self):
+        # The btrfs seed ISO brings its own installer (dakota's live-iso).
+        self.write_list("org.example.App\n")
+        self.assert_ok(self.run_script(INSTALLER_CHANNEL="none"))
+        self.assertEqual(self.curl_urls(), [])
+        calls = self.flatpak_calls()
+        self.assertFalse([c for c in calls if "installer-local" in c or "bootcinstaller" in c], calls)
+        self.assertIn("install --system --noninteractive --no-related --or-update flathub org.example.App", calls)
 
     def test_dev_channel_installs_the_devel_bundle_and_app_id(self):
         self.assert_ok(self.run_script(INSTALLER_CHANNEL="dev"))
@@ -513,6 +529,152 @@ class TestReconcileRemovals(InstallFlatpaksHarness):
     def test_failed_removal_does_not_fail_the_build(self):
         self.installed.write_text("org.old.Dropped\n")
         self.assert_ok(self.run_script(STUB_FAIL_MATCH="org.old.Dropped"))
+
+
+class TestLocaleExtensions(InstallFlatpaksHarness):
+    """Locale extensions are dropped from the live squashfs (~0.2 GB).
+
+    The installer bundle is installed with related refs (that is what brings
+    GL.default and codecs-extra), so it also pulls org.gnome.Platform.Locale
+    with every language. Only *.Locale refs may go; GL and codecs stay.
+    """
+
+    RUNTIMES = [
+        "org.gnome.Platform/x86_64/50",
+        "org.gnome.Platform.Locale/x86_64/50",
+        "org.freedesktop.Platform.GL.default/x86_64/25.08",
+        "org.freedesktop.Platform.codecs-extra/x86_64/25.08-extra",
+        "org.freedesktop.Platform.Locale/x86_64/25.08",
+    ]
+
+    def write_runtimes(self, refs):
+        path = self.sandbox / "runtimes"
+        path.write_text("".join(r + "\n" for r in refs))
+        return str(path)
+
+    def test_only_locale_extensions_are_uninstalled(self):
+        self.assert_ok(self.run_script(STUB_RUNTIMES=self.write_runtimes(self.RUNTIMES)))
+        self.assertIn(
+            "uninstall --system --noninteractive "
+            "org.gnome.Platform.Locale/x86_64/50 org.freedesktop.Platform.Locale/x86_64/25.08",
+            self.flatpak_calls(),
+        )
+        removed = " ".join(c for c in self.flatpak_calls() if c.startswith("uninstall"))
+        for kept in ("GL.default", "codecs-extra", "org.gnome.Platform/x86_64/50"):
+            self.assertNotIn(kept, removed)
+
+    def test_locales_go_after_the_unused_runtime_prune(self):
+        self.assert_ok(self.run_script(STUB_RUNTIMES=self.write_runtimes(self.RUNTIMES)))
+        uninstalls = [c for c in self.flatpak_calls() if c.startswith("uninstall")]
+        self.assertEqual(uninstalls[-2], "uninstall --system --noninteractive --unused")
+        self.assertIn(".Locale/", uninstalls[-1])
+
+    def test_no_locale_extensions_means_no_extra_uninstall(self):
+        self.assert_ok(self.run_script(STUB_RUNTIMES=self.write_runtimes(self.RUNTIMES[:1])))
+        self.assertFalse([c for c in self.flatpak_calls() if ".Locale" in c and c.startswith("uninstall")])
+
+    def test_failed_locale_removal_fails_the_build(self):
+        result = self.run_script(
+            STUB_RUNTIMES=self.write_runtimes(self.RUNTIMES), STUB_FAIL_MATCH="Platform.Locale"
+        )
+        self.assertNotEqual(result.returncode, 0)
+
+
+class TestRuntimeExtensions(InstallFlatpaksHarness):
+    """Every shipped runtime gets its Mesa driver and codecs-extra.
+
+    Flathub apps are installed with --no-related, which also skips GL.default
+    and codecs-extra. Only the installer's runtime got them, so GNOME 51 apps
+    ran without hardware GL until the first update. The script reads each
+    installed runtime's metadata and installs the -extra GL branch (the one
+    flatpak mounts) plus codecs-extra.
+    """
+
+    GL_META = textwrap.dedent("""\
+        [Runtime]
+        name = org.gnome.Platform
+
+        [Extension org.gnome.Platform.Locale]
+        directory = share/runtime/locale
+
+        [Extension org.freedesktop.Platform.GL]
+        versions = {v};{v}-extra;1.4
+        version = 1.4
+        directory = lib/x86_64-linux-gnu/GL
+
+        [Extension org.freedesktop.Platform.codecs-extra]
+        directory = lib/x86_64-linux-gnu/codecs-extra
+        version = {v}-extra
+        """)
+
+    def add_runtime(self, name, branch, metadata):
+        deploy = self.root / "var/lib/flatpak/runtime" / name / "x86_64" / branch / "active"
+        deploy.mkdir(parents=True)
+        (deploy / "metadata").write_text(metadata)
+
+    def write_runtimes(self, refs):
+        path = self.sandbox / "runtimes"
+        path.write_text("".join(r + "\n" for r in refs))
+        return str(path)
+
+    def extension_installs(self):
+        return [c for c in self.flatpak_calls() if c.startswith("install") and "Platform.GL.default" in c]
+
+    def test_each_runtime_gets_its_extra_gl_and_codecs(self):
+        self.add_runtime("org.gnome.Platform", "50", self.GL_META.format(v="25.08"))
+        self.add_runtime("org.gnome.Platform", "51", self.GL_META.format(v="26.08"))
+        self.assert_ok(self.run_script())
+        self.assertEqual(
+            self.extension_installs(),
+            [
+                "install --system --noninteractive --no-related --or-update flathub "
+                "org.freedesktop.Platform.GL.default//25.08-extra "
+                "org.freedesktop.Platform.GL.default//26.08-extra "
+                "org.freedesktop.Platform.codecs-extra//25.08-extra "
+                "org.freedesktop.Platform.codecs-extra//26.08-extra"
+            ],
+        )
+
+    def test_runtimes_sharing_a_base_install_it_once(self):
+        self.add_runtime("org.gnome.Platform", "50", self.GL_META.format(v="25.08"))
+        self.add_runtime("org.freedesktop.Platform", "25.08", self.GL_META.format(v="25.08"))
+        self.assert_ok(self.run_script())
+        [call] = self.extension_installs()
+        self.assertEqual(call.count("GL.default//25.08-extra"), 1)
+
+    def test_single_version_gl_extension_is_used_as_is(self):
+        self.add_runtime(
+            "org.example.Platform", "1",
+            "[Extension org.freedesktop.Platform.GL]\nversion = 1.4\ndirectory = lib/GL\n",
+        )
+        self.assert_ok(self.run_script())
+        self.assertEqual(
+            self.extension_installs(),
+            ["install --system --noninteractive --no-related --or-update flathub org.freedesktop.Platform.GL.default//1.4"],
+        )
+
+    def test_runtime_without_extensions_installs_nothing(self):
+        self.add_runtime("org.gtk.Gtk3theme.adw-gtk3", "3.22", "[Runtime]\nname = org.gtk.Gtk3theme.adw-gtk3\n")
+        self.assert_ok(self.run_script())
+        self.assertEqual(self.extension_installs(), [])
+
+    def test_failed_extension_install_fails_the_build(self):
+        self.add_runtime("org.gnome.Platform", "51", self.GL_META.format(v="26.08"))
+        result = self.run_script(STUB_FAIL_MATCH="GL.default//26.08-extra")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_plain_gl_shadowed_by_extra_is_removed(self):
+        runtimes = self.write_runtimes([
+            "org.freedesktop.Platform.GL.default/x86_64/25.08",
+            "org.freedesktop.Platform.GL.default/x86_64/25.08-extra",
+            "org.freedesktop.Platform.GL.default/x86_64/24.08",
+        ])
+        self.assert_ok(self.run_script(STUB_RUNTIMES=runtimes))
+        uninstalls = [c for c in self.flatpak_calls() if c.startswith("uninstall") and "GL.default" in c]
+        self.assertEqual(
+            uninstalls,
+            ["uninstall --system --noninteractive org.freedesktop.Platform.GL.default/x86_64/25.08"],
+        )
 
 
 class TestMachineId(InstallFlatpaksHarness):
