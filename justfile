@@ -743,7 +743,7 @@ plain-qemu-vsock-dir := "/tmp/dakota-e2e-vsock-" + plain-qemu-ssh-port-installed
 
 # Graduated post-boot assertions that fail E2E lanes on regression (see
 # .github/post-boot-criteria.yml and scripts/verify-post-install.sh).
-post-boot-strict-ids := "no-installer-flatpak"
+post-boot-strict-ids := "no-installer-flatpak luks-uuid"
 
 # Full end-to-end test: build the ISO then run the LUKS install + boot test.
 # This is the primary integration test — mirrors .github/workflows/test-luks-install.yml.

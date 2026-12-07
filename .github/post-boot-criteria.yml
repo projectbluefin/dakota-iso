@@ -23,6 +23,7 @@ checks:
 # --json output, but excludes them from new graduation recommendations.
 strict:
   - no-installer-flatpak
+  - luks-uuid
 
 graduation:
   required_consecutive_passes: 3

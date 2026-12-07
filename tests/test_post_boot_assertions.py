@@ -296,16 +296,15 @@ class TestJustfileWiring(unittest.TestCase):
         unreachable = text[text.rindex('could not reach installed system over SSH'):]
         self.assertIn('exit 2', unreachable)
         self.assertNotIn('STRICT_IDS', unreachable)
-        # Graduated checks (currently no-installer-flatpak, #481) are exported
-        # via post-boot-strict-ids in both verify recipes; ungraduated checks
-        # stay observability-only until they pass the graduation bar.
+        # Graduated checks (no-installer-flatpak #481, luks-uuid #501) are
+        # exported via post-boot-strict-ids in both verify recipes; exact parity
+        # with .github/post-boot-criteria.yml is enforced by test_ci_contract.py.
         just_text = JUSTFILE.read_text()
         m = re.search(r'^post-boot-strict-ids\s*:=\s*"([^"]*)"', just_text, re.MULTILINE)
         self.assertIsNotNone(m, 'justfile must define post-boot-strict-ids')
         strict_ids = set(m.group(1).split())
         self.assertIn('no-installer-flatpak', strict_ids)
-        for ungraduated in ('uefi-bootcurrent', 'luks-uuid'):
-            self.assertNotIn(ungraduated, strict_ids)
+        self.assertIn('luks-uuid', strict_ids)
         for header in ('luks-verify-qemu target:', 'plain-verify-qemu target:'):
             body = self._recipe_body(header)
             self.assertIn(
