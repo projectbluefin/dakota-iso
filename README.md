@@ -16,7 +16,7 @@ inside the squashfs so the target OS can be installed on any hardware without a 
 | Variant | Base image | Bootloader | Composefs | State |
 |---------|-----------|------------|-----------|-------|
 | `dakota` | `ghcr.io/projectbluefin/dakota-nvidia:stable` | systemd-boot | yes | **active** — built, tested, and published daily |
-| `utah` | `ghcr.io/projectbluefin/utah:stable` | grub2 | no | **active** — built and published monthly (8th, 04:00 UTC) via `build-iso-utah.yml` |
+| `utah` | `ghcr.io/projectbluefin/utah:stable` | grub2 | no | **active** — ISO built on demand via `build-iso-utah.yml` (dispatch only); the monthly publish (8th, 05:00 UTC) is the gnome-setup installer medium via `publish-utah-installer.yml` |
 | `bluefin` | `ghcr.io/projectbluefin/bluefin-nvidia:stable` | grub2 | no | retired (#228) — matrix entry disabled |
 | `bluefin-lts-hwe` | `ghcr.io/projectbluefin/bluefin-lts-hwe-nvidia:stable` | grub2 | no | retired (#228) — matrix entry disabled |
 
