@@ -10,7 +10,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/verify-post-install.sh"
 
 
 def run_gate(tmp_path, message, status, ready_after=999, mount="btrfs rw,compress=zstd:1",
-             extra_env=None, with_key=True, flatpak_out="", flatpak_rc=0):
+             extra_env=None, with_key=True, flatpak_out="", flatpak_rc=0,
+             encryption_type="none", cmdline="root=LABEL=root rootflags=compress=zstd:1"):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     transport = bin_dir / "ssh"
@@ -27,7 +28,7 @@ case "${!#}" in
         exit "$ERROR_STATUS"
         ;;
     *findmnt*) echo "$MOUNT" ;;
-    *cmdline*) echo 'root=LABEL=root rootflags=compress=zstd:1' ;;
+    *cmdline*) printf '%s\\n' "$STUB_CMDLINE" ;;
     *efibootmgr*) exit 1 ;;
     *flatpak*)
         [[ -n "${STUB_FLATPAK_OUT:-}" ]] && printf '%s\\n' "$STUB_FLATPAK_OUT"
@@ -55,10 +56,11 @@ esac
         "ERROR_MESSAGE": message, "ERROR_STATUS": str(status), "MOUNT": mount,
         "TMPDIR": str(tmp_path), "STRICT_IDS": "",
         "STUB_FLATPAK_OUT": flatpak_out, "STUB_FLATPAK_RC": str(flatpak_rc),
+        "STUB_CMDLINE": cmdline,
         "ARGS_LOG": str(tmp_path / "ssh-args"),
     }
     env.update(extra_env or {})
-    result = subprocess.run(["bash", str(SCRIPT), str(state), "none"],
+    result = subprocess.run(["bash", str(SCRIPT), str(state), encryption_type],
                             env=env, capture_output=True, text=True, timeout=60)
     count = tmp_path / "count"
     return result, int(count.read_text()) if count.exists() else 0
@@ -157,4 +159,54 @@ def test_strict_no_installer_flatpak_keeps_ungraduated_checks_non_blocking(tmp_p
     assert result.returncode == 0, result.stderr
     assert "not ok - uefi-bootcurrent" in result.stdout
     assert "Post-boot assertion 'uefi-bootcurrent' failed (non-blocking)" in result.stdout
+    assert "ok - no-installer-flatpak" in result.stdout
+
+
+def test_strict_luks_uuid_fails_when_cmdline_missing_luks_uuid(tmp_path):
+    result, _ = run_gate(
+        tmp_path, "", 255, ready_after=1,
+        encryption_type="luks-passphrase",
+        cmdline="root=LABEL=root rootflags=compress=zstd:1",
+        extra_env={"STRICT_IDS": "no-installer-flatpak luks-uuid"},
+    )
+    assert result.returncode == 1
+    assert "not ok - luks-uuid" in result.stdout
+    assert "Post-boot assertion 'luks-uuid' failed (non-blocking)" not in result.stdout
+
+
+def test_strict_luks_uuid_fails_when_cmdline_uuid_malformed(tmp_path):
+    result, _ = run_gate(
+        tmp_path, "", 255, ready_after=1,
+        encryption_type="luks-passphrase",
+        cmdline="root=LABEL=root rootflags=compress=zstd:1 rd.luks.uuid=not-a-uuid",
+        extra_env={"STRICT_IDS": "no-installer-flatpak luks-uuid"},
+    )
+    assert result.returncode == 1
+    assert "not ok - luks-uuid" in result.stdout
+    assert "Post-boot assertion 'luks-uuid' failed (non-blocking)" not in result.stdout
+
+
+def test_strict_luks_uuid_passes_with_valid_cmdline_and_keeps_uefi_non_blocking(tmp_path):
+    result, _ = run_gate(
+        tmp_path, "", 255, ready_after=1,
+        encryption_type="luks-passphrase",
+        cmdline="root=/dev/mapper/luks-root rootflags=compress=zstd:1 rd.luks.uuid=1b4e28ba-2fa1-11d2-883f-b9a761bde3fb",
+        extra_env={"STRICT_IDS": "no-installer-flatpak luks-uuid"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ok - luks-uuid" in result.stdout
+    assert "ok - no-installer-flatpak" in result.stdout
+    assert "not ok - uefi-bootcurrent" in result.stdout
+    assert "Post-boot assertion 'uefi-bootcurrent' failed (non-blocking)" in result.stdout
+
+
+def test_strict_luks_uuid_skipped_on_plain_install(tmp_path):
+    result, _ = run_gate(
+        tmp_path, "", 255, ready_after=1,
+        encryption_type="none",
+        cmdline="root=LABEL=root rootflags=compress=zstd:1",
+        extra_env={"STRICT_IDS": "no-installer-flatpak luks-uuid"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "luks-uuid" not in result.stdout
     assert "ok - no-installer-flatpak" in result.stdout

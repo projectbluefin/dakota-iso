@@ -144,6 +144,7 @@ class TestStrictPostBootContract(unittest.TestCase):
             "every strict check in post-boot-criteria.yml must be listed in checks",
         )
         self.assertIn("no-installer-flatpak", strict_from_criteria)
+        self.assertIn("luks-uuid", strict_from_criteria)
 
         just = JUSTFILE.read_text()
         match = re.search(

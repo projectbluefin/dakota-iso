@@ -118,7 +118,7 @@ class TestOfflineRun(unittest.TestCase):
         self.assertTrue(report["no-installer-flatpak"]["qualified"])
         self.assertTrue(report["no-installer-flatpak"]["strict"])
         self.assertFalse(report["luks-uuid"]["qualified"])
-        self.assertFalse(report["luks-uuid"]["strict"])
+        self.assertTrue(report["luks-uuid"]["strict"])
 
     def test_offline_never_opens_issues(self):
         # Offline mode measures and reports only; it must not attempt to open an
@@ -262,22 +262,23 @@ class TestStrictFiltering(unittest.TestCase):
         rc, upserts = self._run_main_with_results({
             "uefi-bootcurrent": ["not ok"] * 3,
             "no-installer-flatpak": ["ok"] * 3,
-            "luks-uuid": ["ok"] * 2,
+            "luks-uuid": ["ok"] * 3,
         })
         self.assertEqual(rc, 0)
         self.assertEqual(upserts, [])
 
     def test_only_ungraduated_qualifying_checks_are_recommended(self):
         rc, upserts = self._run_main_with_results({
-            "uefi-bootcurrent": ["not ok"] * 3,
+            "uefi-bootcurrent": ["ok"] * 3,
             "no-installer-flatpak": ["ok"] * 3,
             "luks-uuid": ["ok"] * 3,
         })
         self.assertEqual(rc, 0)
         self.assertEqual(len(upserts), 1)
         body = upserts[0][2]
-        self.assertIn("`luks-uuid`", body)
+        self.assertIn("`uefi-bootcurrent`", body)
         self.assertNotIn("`no-installer-flatpak`", body)
+        self.assertNotIn("`luks-uuid`", body)
 
 
 if __name__ == "__main__":
