@@ -7,6 +7,7 @@ on:
     workflows:
       - "Build and Publish Dakota Live ISO"
       - "Build and Publish Utah Live ISO"
+      - "Publish Utah installer medium"
       - "Plain Install E2E"
       - "LUKS Install End-to-End Test"
       - "Test"
