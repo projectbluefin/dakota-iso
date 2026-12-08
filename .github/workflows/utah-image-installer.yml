@@ -88,6 +88,8 @@ on:
     paths:
       - image-installer/utah/**
       - .github/workflows/utah-image-installer.yml
+      - scripts/resolve-utah-candidate.py
+      - tests/test_resolve_utah_candidate.py
       - tests/test_utah_image_installer.py
 
 permissions: {}
@@ -109,22 +111,15 @@ jobs:
         timeout-minutes: 10
         with:
           persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - id: matrix
         timeout-minutes: 10
         env:
+          GH_TOKEN: ${{ github.token }}
           IMAGE_REF: ${{ inputs.image_ref }}
           ISO: ${{ inputs.iso == true }}
         run: |
           set -euo pipefail
-          # The bootc switch target: the newest testing-YYYYMMDD-* digest that is not the baseline.
-          candidate() {
-            local repo="$1" base="$2" tag d
-            for tag in $(skopeo list-tags "docker://$repo" | jq -r '.Tags[]' | grep -E '^testing-[0-9]{8}-' | sort -r | head -8); do
-              d=$(skopeo inspect --format '{{.Digest}}' "docker://$repo:$tag")
-              if [[ "$d" != "$base" ]]; then echo "$repo@$d"; return; fi
-            done
-            echo "no candidate digest for $repo" >&2; return 1
-          }
           entries=()
           if [[ -n "$IMAGE_REF" ]]; then
             [[ "$IMAGE_REF" =~ ^ghcr\.io/projectbluefin/[a-z0-9-]+@sha256:[0-9a-f]{64}$ ]] \
@@ -138,11 +133,17 @@ jobs:
           [[ "$ISO" != true ]] || boots+=(cdrom usb)
           for image in "${images[@]}"; do
             repo="ghcr.io/projectbluefin/$image"
-            if [[ -n "$IMAGE_REF" ]]; then digest="${IMAGE_REF#*@}"
-            else digest=$(skopeo inspect --format '{{.Digest}}' "docker://$repo:testing"); fi
-            cand=$(candidate "$repo" "$digest")
+            if [[ -n "$IMAGE_REF" ]]; then
+              ref="$(scripts/verify-image-signature.sh "$IMAGE_REF")"
+            else
+              ref="$(scripts/verify-image-signature.sh "$repo:testing")"
+            fi
+            digest="${ref#*@}"
+            # The bootc switch target (#517): newest E2E-promoted, cosign-verified
+            # digest strictly older than the baseline image.
+            cand="$(python3 scripts/resolve-utah-candidate.py "$ref")"
             for boot in "${boots[@]}"; do
-              entries+=("$(jq -cn --arg image "$image" --arg ref "$repo@$digest" --arg digest "$digest" \
+              entries+=("$(jq -cn --arg image "$image" --arg ref "$ref" --arg digest "$digest" \
                 --arg candidate "$cand" --arg boot "$boot" \
                 '{image:$image,ref:$ref,digest:$digest,candidate:$candidate,boot:$boot}')")
             done

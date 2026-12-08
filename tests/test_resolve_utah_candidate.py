@@ -1,0 +1,364 @@
+"""Tests for scripts/resolve-utah-candidate.py (issue #517).
+
+publish-utah-installer.yml gates R2 publication of utah:stable on
+utah-image-installer.yml's GUI E2E, which runs `bootc switch` to a second
+digest (`--candidate`) and `bootc rollback` back to the baseline.
+
+In run 47992058917 (#517), the inline `candidate()` helper picked the newest
+`testing-YYYYMMDD-<sha>` build tag on GHCR (`testing-20261208-f496901`), an
+unpromoted build newer than `utah:stable` (`testing-20261207-22ee0fb`) that
+had dropped `/usr/share/flatpak/preinstall.d/io.github.maniacx.BudsLink.preinstall`
+(utah#1951, utah#1955). On `bootc switch` into that newer unpromoted build,
+`flatpak-preinstall.service` uninstalled `io.github.maniacx.BudsLink` and
+failed `raw_e2e.py`'s `after bootc switch` Flatpak check across all three legs.
+
+The candidate resolver must choose only an E2E-promoted, cosign-verified digest
+strictly older than the baseline image.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "scripts" / "resolve-utah-candidate.py"
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("resolve_utah_candidate", SCRIPT)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {SCRIPT}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["resolve_utah_candidate"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+BASE_DIGEST = "sha256:" + "f" * 64
+NEWER_UNPROMOTED_DIGEST = "sha256:" + "b" * 64
+SAME_DAY_LATER_PROMOTED_DIGEST = "sha256:" + "c" * 64
+PREV_DAY_EARLY_DIGEST = "sha256:" + "1" * 64
+PREV_DAY_LATE_DIGEST = "sha256:" + "2" * 64
+
+
+def oci_config(created: str, version: str | None = None) -> str:
+    labels = {"org.opencontainers.image.version": version} if version else {}
+    return json.dumps({"created": created, "config": {"Labels": labels}})
+
+
+def promoted_statuses(image: str, digest: str, creator: str = "github-actions[bot]") -> str:
+    rows = [
+        {
+            "context": f"e2e/post-testing/{image}",
+            "state": "success",
+            "description": digest,
+            "creator": creator,
+        },
+        {
+            "context": f"e2e/testsuite/{image}",
+            "state": "success",
+            "description": digest,
+            "creator": creator,
+        },
+    ]
+    return "\n".join(json.dumps(r) for r in rows)
+
+
+class FakeRunner:
+    """Fake subprocess.run handling skopeo, gh api, and verify-image-signature.sh."""
+
+    def __init__(self, *, tags, configs, statuses, verified=None):
+        self.tags = list(tags)
+        self.configs = dict(configs)
+        self.statuses = dict(statuses)
+        self.verified = set(configs) if verified is None else set(verified)
+        self.calls: list[list[str]] = []
+
+    def __call__(self, cmd, *, capture_output=True, text=True, check=False):
+        cmd = [str(c) for c in cmd]
+        self.calls.append(cmd)
+        if cmd[:2] == ["skopeo", "list-tags"]:
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"Tags": self.tags}), "")
+        if cmd[:2] == ["skopeo", "inspect"]:
+            ref = cmd[-1].removeprefix("docker://")
+            if ref not in self.configs:
+                return subprocess.CompletedProcess(cmd, 1, "", "manifest unknown")
+            return subprocess.CompletedProcess(cmd, 0, self.configs[ref], "")
+        if cmd[:2] == ["gh", "api"]:
+            path = cmd[2]
+            sha = path.split("/commits/", 1)[1].split("/statuses", 1)[0]
+            entry = self.statuses.get(sha, "")
+            if isinstance(entry, tuple):
+                rc, stderr = entry
+                return subprocess.CompletedProcess(cmd, rc, "", stderr)
+            return subprocess.CompletedProcess(cmd, 0, entry, "")
+        if cmd[0] == "bash" and cmd[1].endswith("verify-image-signature.sh"):
+            ref = cmd[2]
+            if ref in self.verified:
+                return subprocess.CompletedProcess(cmd, 0, ref + "\n", "")
+            return subprocess.CompletedProcess(cmd, 1, "", "cosign verification failed")
+        raise AssertionError(f"unexpected command: {cmd!r}")
+
+
+class ResolveUtahCandidateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load_module()
+
+    def test_issue_517_skips_newer_and_unpromoted_tags_and_picks_newest_older_promoted_digest(self):
+        repo = "ghcr.io/projectbluefin/utah"
+        base_ref = f"{repo}@{BASE_DIGEST}"
+        runner = FakeRunner(
+            tags=[
+                "stable",
+                "testing",
+                # Newer day unpromoted build (run 47992058917's bad pick).
+                "testing-20261208-f496901",
+                # Same day unpromoted builds (both higher and lower hex SHAs than 22ee0fb).
+                "testing-20261207-e5bff6c",
+                "testing-20261207-2cbfc78",
+                "testing-20261207-1374e2f",
+                # Same day promoted build, but built AFTER base (lower hex SHA 0000001 < 22ee0fb).
+                "testing-20261207-0000001",
+                # Baseline itself.
+                "testing-20261207-22ee0fb",
+                # Previous day: unpromoted + two promoted builds (higher hex fff0000 is EARLIER than b8ed90a).
+                "testing-20261206-d608b4e",
+                "testing-20261206-fff0000",
+                "testing-20261206-b8ed90a",
+            ],
+            configs={
+                base_ref: oci_config("2026-12-07T01:53:08Z", "testing-20261207-22ee0fb"),
+                f"{repo}@{NEWER_UNPROMOTED_DIGEST}": oci_config(
+                    "2026-12-08T04:32:43Z", "testing-20261208-f496901"
+                ),
+                f"{repo}@{SAME_DAY_LATER_PROMOTED_DIGEST}": oci_config(
+                    "2026-12-07T18:00:00Z", "testing-20261207-0000001"
+                ),
+                f"{repo}@{PREV_DAY_EARLY_DIGEST}": oci_config(
+                    "2026-12-06T04:34:00Z", "testing-20261206-fff0000"
+                ),
+                f"{repo}@{PREV_DAY_LATE_DIGEST}": oci_config(
+                    "2026-12-06T22:35:44.987654321Z", "testing-20261206-b8ed90a"
+                ),
+            },
+            statuses={
+                "22ee0fb": promoted_statuses("utah", BASE_DIGEST),
+                "0000001": promoted_statuses("utah", SAME_DAY_LATER_PROMOTED_DIGEST),
+                "fff0000": promoted_statuses("utah", PREV_DAY_EARLY_DIGEST),
+                "b8ed90a": promoted_statuses("utah", PREV_DAY_LATE_DIGEST),
+                # Unpromoted commits have no status records.
+            },
+        )
+
+        got = self.mod.resolve_candidate(base_ref, runner=runner)
+        self.assertEqual(got, f"{repo}@{PREV_DAY_LATE_DIGEST}")
+
+        # Newer-date tags (20261208) must never even hit GitHub commit statuses.
+        gh_paths = [c[2] for c in runner.calls if c[:2] == ["gh", "api"]]
+        self.assertFalse(any("f496901" in p for p in gh_paths), gh_paths)
+
+        # Signature verification ran on the selected candidate.
+        verify_calls = [c for c in runner.calls if c[0] == "bash"]
+        self.assertEqual(len(verify_calls), 1)
+        self.assertEqual(verify_calls[0][2], f"{repo}@{PREV_DAY_LATE_DIGEST}")
+
+    def test_requires_both_post_testing_and_testsuite_statuses_from_actions_bot(self):
+        repo = "ghcr.io/projectbluefin/utah-nvidia"
+        base_ref = f"{repo}@{BASE_DIGEST}"
+        only_post_testing = json.dumps(
+            {
+                "context": "e2e/post-testing/utah-nvidia",
+                "state": "success",
+                "description": PREV_DAY_LATE_DIGEST,
+                "creator": "github-actions[bot]",
+            }
+        )
+        wrong_creator = promoted_statuses("utah-nvidia", PREV_DAY_LATE_DIGEST, creator="someone-else")
+        mismatched_digests = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "context": "e2e/post-testing/utah-nvidia",
+                        "state": "success",
+                        "description": PREV_DAY_LATE_DIGEST,
+                        "creator": "github-actions[bot]",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "context": "e2e/testsuite/utah-nvidia",
+                        "state": "success",
+                        "description": PREV_DAY_EARLY_DIGEST,
+                        "creator": "github-actions[bot]",
+                    }
+                ),
+            ]
+        )
+
+        for label, bad_status in (
+            ("missing testsuite", only_post_testing),
+            ("wrong creator", wrong_creator),
+            ("mismatched digests", mismatched_digests),
+        ):
+            with self.subTest(case=label):
+                runner = FakeRunner(
+                    tags=["testing-20261206-aaaaaaa", "testing-20261205-bbbbbbb"],
+                    configs={
+                        base_ref: oci_config("2026-12-07T01:00:00Z", "testing-20261207-22ee0fb"),
+                        f"{repo}@{PREV_DAY_LATE_DIGEST}": oci_config(
+                            "2026-12-06T12:00:00Z", "testing-20261206-aaaaaaa"
+                        ),
+                        f"{repo}@{PREV_DAY_EARLY_DIGEST}": oci_config(
+                            "2026-12-05T12:00:00Z", "testing-20261205-bbbbbbb"
+                        ),
+                    },
+                    statuses={
+                        "aaaaaaa": bad_status,
+                        "bbbbbbb": promoted_statuses("utah-nvidia", PREV_DAY_EARLY_DIGEST),
+                    },
+                )
+                self.assertEqual(
+                    self.mod.resolve_candidate(base_ref, runner=runner),
+                    f"{repo}@{PREV_DAY_EARLY_DIGEST}",
+                )
+
+    def test_falls_back_to_next_promoted_candidate_if_manifest_missing_or_unsigned(self):
+        repo = "ghcr.io/projectbluefin/utah"
+        base_ref = f"{repo}@{BASE_DIGEST}"
+        missing_digest = "sha256:" + "9" * 64
+        runner = FakeRunner(
+            tags=[
+                "testing-20261206-9999999",
+                "testing-20261206-b8ed90a",
+                "testing-20261205-1111111",
+            ],
+            configs={
+                base_ref: oci_config("2026-12-07T01:53:08Z", "testing-20261207-22ee0fb"),
+                # 9999999's digest was garbage-collected from GHCR (not in configs).
+                f"{repo}@{PREV_DAY_LATE_DIGEST}": oci_config(
+                    "2026-12-06T22:35:44Z", "testing-20261206-b8ed90a"
+                ),
+                f"{repo}@{PREV_DAY_EARLY_DIGEST}": oci_config(
+                    "2026-12-05T22:00:00Z", "testing-20261205-1111111"
+                ),
+            },
+            statuses={
+                "9999999": promoted_statuses("utah", missing_digest),
+                "b8ed90a": promoted_statuses("utah", PREV_DAY_LATE_DIGEST),
+                "1111111": promoted_statuses("utah", PREV_DAY_EARLY_DIGEST),
+            },
+            # b8ed90a fails cosign verification; 1111111 passes.
+            verified={base_ref, f"{repo}@{PREV_DAY_EARLY_DIGEST}"},
+        )
+        self.assertEqual(
+            self.mod.resolve_candidate(base_ref, runner=runner),
+            f"{repo}@{PREV_DAY_EARLY_DIGEST}",
+        )
+
+    def test_skips_404_commit_but_fails_closed_on_github_api_outage(self):
+        repo = "ghcr.io/projectbluefin/utah"
+        base_ref = f"{repo}@{BASE_DIGEST}"
+        configs = {
+            base_ref: oci_config("2026-12-07T01:53:08Z", "testing-20261207-22ee0fb"),
+            f"{repo}@{PREV_DAY_EARLY_DIGEST}": oci_config(
+                "2026-12-05T22:00:00Z", "testing-20261205-1111111"
+            ),
+        }
+        # Rewritten/deleted commit (404/422) is skipped cleanly.
+        ok_runner = FakeRunner(
+            tags=["testing-20261206-deadbee", "testing-20261205-1111111"],
+            configs=configs,
+            statuses={
+                "deadbee": (1, "gh: No commit found for SHA: deadbee (HTTP 422)"),
+                "1111111": promoted_statuses("utah", PREV_DAY_EARLY_DIGEST),
+            },
+        )
+        self.assertEqual(
+            self.mod.resolve_candidate(base_ref, runner=ok_runner),
+            f"{repo}@{PREV_DAY_EARLY_DIGEST}",
+        )
+
+        # Rate limit / auth / 5xx fails closed instead of silently degrading.
+        err_runner = FakeRunner(
+            tags=["testing-20261206-deadbee", "testing-20261205-1111111"],
+            configs=configs,
+            statuses={
+                "deadbee": (1, "gh: API rate limit exceeded (HTTP 403)"),
+                "1111111": promoted_statuses("utah", PREV_DAY_EARLY_DIGEST),
+            },
+        )
+        with self.assertRaisesRegex(self.mod.CandidateError, "HTTP 403"):
+            self.mod.resolve_candidate(base_ref, runner=err_runner)
+
+    def test_rejects_invalid_base_ref_or_no_older_promoted_candidate(self):
+        for bad in (
+            "ghcr.io/projectbluefin/utah:stable",
+            "ghcr.io/ublue-os/utah@" + BASE_DIGEST,
+            "ghcr.io/projectbluefin/utah@sha256:short",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(self.mod.CandidateError):
+                self.mod.resolve_candidate(bad, runner=lambda *a, **k: None)
+
+        repo = "ghcr.io/projectbluefin/utah"
+        base_ref = f"{repo}@{BASE_DIGEST}"
+        empty_runner = FakeRunner(
+            tags=["testing-20261207-22ee0fb"],
+            configs={base_ref: oci_config("2026-12-07T01:53:08Z", "testing-20261207-22ee0fb")},
+            statuses={"22ee0fb": promoted_statuses("utah", BASE_DIGEST)},
+        )
+        with self.assertRaisesRegex(self.mod.CandidateError, "no E2E-promoted"):
+            self.mod.resolve_candidate(base_ref, runner=empty_runner)
+
+    def test_cli_prints_only_verified_candidate_ref_on_stdout(self):
+        repo = "ghcr.io/projectbluefin/utah"
+        base_ref = f"{repo}@{BASE_DIGEST}"
+        cand_ref = f"{repo}@{PREV_DAY_LATE_DIGEST}"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            bin_dir = tmp_path / "bin"
+            bin_dir.mkdir()
+
+            (bin_dir / "skopeo").write_text(
+                "#!/usr/bin/env bash\n"
+                'if [[ "$1" == "list-tags" ]]; then\n'
+                '  printf \'{"Tags":["testing-20261208-f496901","testing-20261206-b8ed90a"]}\\n\'\n'
+                "  exit 0\n"
+                "fi\n"
+                'case "${*: -1}" in\n'
+                f'  *"{BASE_DIGEST}") printf \'%s\\n\' \'{oci_config("2026-12-07T01:53:08Z", "testing-20261207-22ee0fb")}\' ;;\n'
+                f'  *"{PREV_DAY_LATE_DIGEST}") printf \'%s\\n\' \'{oci_config("2026-12-06T22:35:44Z", "testing-20261206-b8ed90a")}\' ;;\n'
+                "  *) echo 'manifest unknown' >&2; exit 1 ;;\n"
+                "esac\n"
+            )
+            statuses_payload = promoted_statuses("utah", PREV_DAY_LATE_DIGEST)
+            (tmp_path / "b8ed90a.jsonl").write_text(statuses_payload + "\n")
+            (bin_dir / "gh").write_text(
+                "#!/usr/bin/env bash\n"
+                f'[[ "$2" == *"/b8ed90a/"* ]] && cat "{tmp_path / "b8ed90a.jsonl"}" || true\n'
+            )
+            verify = tmp_path / "verify.sh"
+            verify.write_text('#!/usr/bin/env bash\necho "==> OK" >&2\necho "$1"\n')
+            for tool in (bin_dir / "skopeo", bin_dir / "gh", verify):
+                tool.chmod(0o755)
+
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--verify-script", str(verify), base_ref],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout, cand_ref + "\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
