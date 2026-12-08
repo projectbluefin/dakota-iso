@@ -4,14 +4,15 @@ How the GitHub Actions workflows build, test, and publish Dakota ISOs.
 
 ## ISOs produced
 
-Two ISOs are built and published to R2 (Dakota daily; the Utah ISO build is now
-`workflow_dispatch` only — the monthly Utah publish moved to
-`publish-utah-installer.yml`):
+Two ISOs are built and published to R2, alongside the monthly Utah installer
+medium (Dakota daily; the Utah live ISO build is now `workflow_dispatch` only —
+the monthly Utah publish moved to `publish-utah-installer.yml`):
 
 | ISO | Workflow | R2 latest name | Image embedded | Trigger |
 |---|---|---|---|---|
 | Dakota | `build-iso.yml` | `dakota-live-latest.iso` | `projectbluefin/dakota-nvidia:stable` or a dispatched `dakota-nvidia@sha256:...` digest | Daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`) |
 | Utah | `build-iso-utah.yml` | `utah-live-latest.iso` | `projectbluefin/utah:stable` | `workflow_dispatch` only (monthly retired — see `publish-utah-installer.yml`) |
+| Utah installer (monthly) | `publish-utah-installer.yml` | `utah-installer-latest.raw.xz`, `utah-installer-latest.iso` | `projectbluefin/utah:stable` (signature-verified digest) | Monthly 8th 05:00 UTC, `workflow_dispatch` |
 
 The Bluefin and Bluefin LTS HWE ISOs are **retired**. As of
 #228 this repo ships Dakota and Utah; `build-iso-utah.yml` runs on
