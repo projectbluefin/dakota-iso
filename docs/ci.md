@@ -4,23 +4,27 @@ How the GitHub Actions workflows build, test, and publish Dakota ISOs.
 
 ## ISOs produced
 
-Two ISOs are built and published to R2 (Dakota daily, Utah monthly; both also support `workflow_dispatch`):
+Two ISOs are built and published to R2 (Dakota daily; the Utah ISO build is now
+`workflow_dispatch` only — the monthly Utah publish moved to
+`publish-utah-installer.yml`):
 
 | ISO | Workflow | R2 latest name | Image embedded | Trigger |
 |---|---|---|---|---|
 | Dakota | `build-iso.yml` | `dakota-live-latest.iso` | `projectbluefin/dakota-nvidia:stable` or a dispatched `dakota-nvidia@sha256:...` digest | Daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`) |
-| Utah | `build-iso-utah.yml` | `utah-live-latest.iso` | `projectbluefin/utah:stable` | Monthly, 8th 04:00 UTC, `workflow_dispatch` |
+| Utah | `build-iso-utah.yml` | `utah-live-latest.iso` | `projectbluefin/utah:stable` | `workflow_dispatch` only (monthly retired — see `publish-utah-installer.yml`) |
 
 The Bluefin and Bluefin LTS HWE ISOs are **retired**. As of
-#228 this repo ships Dakota and Utah; `build-iso-utah.yml` runs monthly on the 8th at 04:00 UTC
-(after Utah's Monday `:stable` release) and via `workflow_dispatch`.
+#228 this repo ships Dakota and Utah; `build-iso-utah.yml` runs on
+`workflow_dispatch` only — Utah installs with upstream gnome-setup, not fisherman
+(projectbluefin/utah#1569), and `publish-utah-installer.yml` publishes that
+medium monthly on the 8th instead.
 See [`docs/variants.md`](variants.md) for the full dormancy map and revival steps.
 
 | ISO | Workflow | R2 latest name | State |
 |---|---|---|---|
 | Bluefin | `build-iso-utah.yml` | `bluefin-live-latest.iso` | retired (#228) — matrix entry disabled |
 | Bluefin LTS HWE | `build-iso-utah.yml` | `bluefin-lts-hwe-live-latest.iso` | retired (#228) — matrix entry disabled |
-| Utah | `build-iso-utah.yml` | `utah-live-latest.iso` | active monthly (8th 04:00 UTC) + dispatch |
+| Utah | `build-iso-utah.yml` | `utah-live-latest.iso` | dispatch-only (monthly retired; `publish-utah-installer.yml` publishes the monthly medium) |
 
 The Dakota ISO is a **unified NVIDIA ISO** — the live environment boots the NVIDIA variant; the offline OCI store lets the installer deploy to non-NVIDIA hardware without a network pull (bootc auto-rebases on first upgrade).
 
@@ -34,7 +38,8 @@ gh workflow run build-iso.yml --ref main
 | Workflow | File | Trigger |
 |---|---|---|
 | Dakota Build & Publish | `build-iso.yml` | Daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`) |
-| Utah Build & Publish | `build-iso-utah.yml` | Monthly 8th 04:00 UTC, `workflow_dispatch` (bluefin entries retired in #228) |
+| Utah Build & Publish | `build-iso-utah.yml` | `workflow_dispatch` only (monthly retired; bluefin entries retired in #228) |
+| Utah Installer Publish | `publish-utah-installer.yml` | Monthly 8th 05:00 UTC, `workflow_dispatch` — publishes the gnome-setup medium (raw.xz + hybrid ISO) that replaces the fisherman live ISO |
 | LUKS E2E Test | `test-luks-install.yml` | Push to main (docs ignored), weekly Mon 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | Plain Install E2E | `test-plain-install.yml` | Push to main (docs ignored), merge queue (stable leg only), PRs (the `Plain E2E gate` check only), weekly Tue 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | GUI Installer E2E | `scheduled-gui-installer.yml` | Weekly Wed 04:00 UTC, `workflow_dispatch` |
@@ -244,7 +249,11 @@ server-side copies via rclone for local promotion. See `docs/r2-promotion.md`.
 
 ## build-iso-utah.yml
 
-**Triggers:** Monthly on the 8th, 04:00 UTC (`0 4 8 * *`), `workflow_dispatch`.
+**Triggers:** `workflow_dispatch` only. The monthly schedule (8th 04:00 UTC) was
+retired: Utah installs with upstream gnome-setup, not fisherman
+(projectbluefin/utah#1569), and `publish-utah-installer.yml` publishes that medium
+monthly on the 8th at 05:00 UTC instead. Dispatch stays as a fallback for
+`utah-live-latest.iso` until the first medium is published.
 **Matrix:** `utah` (active); `bluefin` and `bluefin-lts-hwe` retired in #228.
 **Runner:** `ubuntu-26.04`
 
