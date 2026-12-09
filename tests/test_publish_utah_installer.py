@@ -212,6 +212,85 @@ class HybridIsoE2ELegTests(unittest.TestCase):
                          "${{ matrix.boot != 'raw' && format('-iso-{0}', matrix.boot) || '' }}")
         self.assertNotRegex(upload["with"]["path"], r"\.iso\b")
 
+    def test_resolve_verifies_signatures_and_uses_promoted_older_switch_candidate(self):
+        # #517: an inline skopeo list-tags pick chose an unpromoted newer
+        # testing-YYYYMMDD-* build whose dropped .preinstall file caused
+        # flatpak-preinstall.service to remove BudsLink during bootc switch.
+        resolve = self.workflow["jobs"]["resolve"]
+        uses = [s.get("uses", "") for s in resolve["steps"]]
+        self.assertTrue(any(u.startswith("sigstore/cosign-installer@") for u in uses), uses)
+        matrix = next(s for s in resolve["steps"] if s.get("id") == "matrix")
+        self.assertEqual(matrix["env"]["GH_TOKEN"], "${{ github.token }}")
+        self.assertIn("scripts/verify-image-signature.sh", matrix["run"])
+        self.assertIn("scripts/resolve-utah-candidate.py", matrix["run"])
+        self.assertNotIn("skopeo list-tags", matrix["run"])
+        paths = self.workflow[True]["pull_request"]["paths"]
+        self.assertIn("scripts/resolve-utah-candidate.py", paths)
+        self.assertIn("tests/test_resolve_utah_candidate.py", paths)
+
+    def test_resolve_matrix_step_emits_verified_base_and_candidate_entries(self):
+        matrix_step = next(s for s in self.workflow["jobs"]["resolve"]["steps"] if s.get("id") == "matrix")
+        base_digest = "sha256:" + "a" * 64
+        cand_digest = "sha256:" + "b" * 64
+        base_ref = f"ghcr.io/projectbluefin/utah@{base_digest}"
+        cand_ref = f"ghcr.io/projectbluefin/utah@{cand_digest}"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "scripts").mkdir()
+            verify = tmp / "scripts/verify-image-signature.sh"
+            verify.write_text(
+                "#!/usr/bin/env bash\n"
+                'echo "==> verifying $1" >&2\n'
+                f'echo "{base_ref}"\n'
+            )
+            verify.chmod(0o755)
+            resolver = tmp / "scripts/resolve-utah-candidate.py"
+            resolver.write_text(
+                "import sys\n"
+                f'assert sys.argv[1] == "{base_ref}", sys.argv\n'
+                f'print("{cand_ref}")\n'
+            )
+            for image_ref, iso, want_boots in (
+                (base_ref, "true", ["raw", "cdrom", "usb"]),
+                ("", "false", ["raw"]),
+            ):
+                with self.subTest(image_ref=bool(image_ref), iso=iso):
+                    out = tmp / "github_output"
+                    out.write_text("")
+                    subprocess.run(
+                        ["bash", "-c", matrix_step["run"]],
+                        cwd=tmp,
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        env={
+                            "PATH": os.environ["PATH"],
+                            "GH_TOKEN": "fake-token",
+                            "IMAGE_REF": image_ref,
+                            "ISO": iso,
+                            "GITHUB_OUTPUT": str(out),
+                        },
+                    )
+                    line = out.read_text().strip()
+                    self.assertTrue(line.startswith("matrix="), line)
+                    import json
+                    parsed = json.loads(line.removeprefix("matrix="))
+                    self.assertEqual(
+                        parsed,
+                        {
+                            "include": [
+                                {
+                                    "image": "utah",
+                                    "ref": base_ref,
+                                    "digest": base_digest,
+                                    "candidate": cand_ref,
+                                    "boot": boot,
+                                }
+                                for boot in want_boots
+                            ]
+                        },
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

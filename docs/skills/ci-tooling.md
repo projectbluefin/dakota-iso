@@ -396,3 +396,12 @@ The installer reads `recipe.json` and `images.json` derived from `live/src/<vari
 
 ### 3. Cleanup
 After the build finishes and artifacts are verified at `https://projectbluefin.dev/<name>.iso`, delete the throwaway branch.
+
+---
+
+## Utah installer E2E switch candidate must be an older, E2E-promoted digest (2026-12-08)
+
+`publish-utah-installer.yml` resolves `ghcr.io/projectbluefin/utah:stable` and calls `.github/workflows/utah-image-installer.yml`, which runs `image-installer/utah/iso/raw/raw_e2e.py` through `bootc switch --candidate` and `bootc rollback`.
+
+- **What failed (#517):** `utah-image-installer.yml` picked `--candidate` from `skopeo list-tags` (`grep '^testing-[0-9]{8}-' | sort -r | head -8`). Because `Build Utah` pushes `testing-YYYYMMDD-<sha>` tags before `Post-Testing E2E` runs (and `<sha>` is non-chronological hex within a day), testing `utah:stable` selected a newer, unpromoted `testing-20261208-*` build where `BudsLink.preinstall` had been removed (`projectbluefin/utah#1951`, `#1955`). On `bootc switch`, `flatpak-preinstall.service` uninstalled `io.github.maniacx.BudsLink`, failing `raw_e2e.py`'s `after bootc switch` Flatpak check.
+- **Rule:** Always resolve `--candidate` through `scripts/resolve-utah-candidate.py`, which filters to digests with green `e2e/post-testing/<image>` and `e2e/testsuite/<image>` commit statuses on `projectbluefin/utah`, enforces OCI `.created < baseline_created`, and verifies cosign signatures with `scripts/verify-image-signature.sh`. Do not modify files under `image-installer/utah/` outside a mirror resync from `projectbluefin/utah`.
