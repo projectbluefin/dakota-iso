@@ -28,6 +28,6 @@ jobs:
     name: Pinned fetches
     permissions:
       contents: read
-    uses: projectbluefin/actions/.github/workflows/reusable-pinned-fetches.yml@fece973fe50ed3aeaa0d4873827d67deef070bc1 # v1
+    uses: projectbluefin/actions/.github/workflows/reusable-pinned-fetches.yml@4e7bfee298e7a0f5082cf61bebfcb19d23a55a34 # v1
     with:
       mode: warn
