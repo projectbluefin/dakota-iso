@@ -217,23 +217,28 @@ the deployment branch rule set to `main` only, that dispatch receives no
 credentials.
 
 A repository-scoped copy of the same secret is the fallback a step reads when
-it declares no environment, so the copies have to go (step 4 below). While they
-exist, the environment is the only gate that still protects the key from a
-side-branch copy of the workflow that removes both the `environment:` line and
-the `if:` guard. Each reader also carries `if: github.ref == 'refs/heads/main'`,
-so the reviewed workflow refuses a non-main dispatch itself and merging before
-the repository settings exist does not expose the key through these files — but
-step 4 is what closes the repository-scoped copy.
+it declares no environment, so the copies have to go (step 4 below). While a
+repository-scoped copy exists, every workflow on every branch can still read
+it, whether or not it declares an environment: the branch rule gates only the
+environment's own copy, and a dispatch runs the workflow file from the branch
+it was started on. Each reader also carries
+`if: github.ref == 'refs/heads/main'`, but that guard is code in the file the
+run executes: a side-branch copy can delete it. It stops an accidental
+non-main dispatch of the unmodified reviewed file; it is not a security
+boundary and it protects nothing from a branch that edits the workflow.
+Merging this change therefore changes no credential's exposure until step 4
+deletes the repository-scoped copies — that step, after the environments and
+their branch rules exist, is what closes #404.
 
 **Repository settings a maintainer applies:**
 
-The environments should still be created and hold the secrets before the
-workflows that name them are merged: GitHub creates a missing environment on
-first use with no protection rules, and the job-level `if:` is a backstop for
-that gap, not a replacement for the branch rule. The repository-scoped copies
-may only be deleted once every reader has moved to the environment — the
-nightly publish lanes included — and after a publish from `main` has proved
-that lane works on the environment's copy.
+Create both environments with their `main`-only branch rule and copy the
+secrets to environment scope before the workflows that name them are merged:
+GitHub creates a missing environment on first use with no protection rules, so
+a merge first would create them unprotected. The repository-scoped copies may
+only be deleted once every reader has moved to the environment — the nightly
+publish lanes included — and after a publish from `main` has proved that lane
+works on the environment's copy.
 
 ```bash
 # 1. Create the two environments and restrict deployment to main only.
@@ -258,13 +263,15 @@ gh secret set RCLONE_CONFIG_R2_SECRET_ACCESS_KEY --env r2-production     --repo 
 gh secret set RCLONE_CONFIG_R2_ENDPOINT          --env r2-production     --repo projectbluefin/dakota-iso
 gh secret set CF_OBSERVABILITY_TOKEN             --env r2-observability  --repo projectbluefin/dakota-iso
 
-# 3. Merge this change. Every reader declares an environment and refuses
-#    non-main refs in code, so a side-branch dispatch starts no credential
-#    reader at all.
+# 3. Merge this change. Publishing now reads the environment copies (when a
+#    job declares an environment, its secret shadows the repository-scoped
+#    copy), but #404 is not closed yet: a side-branch dispatch that drops the
+#    environment still reads the repository-scoped copies. Continue to step 4.
 
 # 4. Confirm a publish from main still works, then delete the
-#    repository-scoped copies. Until this step they are live credentials that
-#    a workflow reading them without an environment still receives.
+#    repository-scoped copies. This is the step that closes #404. Until it,
+#    those copies are live credentials that any branch's workflow receives
+#    when it does not declare an environment.
 gh workflow run build-iso.yml --ref main
 #    let the run finish and check the upload step succeeded (the
 #    r2-production environment lists the deployment), then:
@@ -438,9 +445,13 @@ reviewed `main` copy never touches.
 Fix (#404): each job declares a deployment environment — `r2-production` for the
 promotion job, `r2-observability` for the stats job — the credentials live at
 environment scope, and the environment's deployment branch rule allows `main`
-only. Each reader also refuses every ref but `main` in the workflow (`if:
-github.ref == 'refs/heads/main'`), so a dispatch from any other branch starts
-no credential-reading job even before the environments exist.
+only. Each reader also carries `if: github.ref == 'refs/heads/main'`, which
+refuses an accidental non-main dispatch of the unmodified file. That guard is
+not a security boundary: the run executes the selected branch's copy of the
+workflow, and that copy can delete it. The environment branch rule is the gate
+GitHub enforces, and it gates only the environment-scoped copy — a
+repository-scoped copy stays readable from any branch until it is deleted, so
+deleting the repository-scoped copies is what actually closes #404.
 
 What an agent or maintainer should do differently:
 
@@ -448,10 +459,12 @@ What an agent or maintainer should do differently:
   `if:`. `tests/test_workflow_protected_environments.py` enforces both for all
   five workflows that read one.
 - Create the environments and their `main`-only branch rule in the repository
-  settings before the workflow that names them is merged. GitHub creates a
-  missing environment on first use with no protection rules; the job-level
-  `if:` keeps a merge safe in that gap, but it is not a replacement for the
-  environment branch rule.
+  settings before the workflow that names them is merged, and delete the
+  repository-scoped secret copies only after every reader runs on the
+  environment. GitHub creates a missing environment on first use with no
+  protection rules; the job-level `if:` does not make that gap safe, because it
+  is code inside the file the run executes. Until the repository copies are
+  deleted, a side-branch workflow can still read them.
 - A scheduled job cannot wait for a human approval, so an environment that a
   scheduled workflow uses must not require reviewers. Both environments stay
   reviewer-free: `r2-observability` carries the daily stats run, and

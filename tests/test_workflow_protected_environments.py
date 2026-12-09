@@ -167,9 +167,12 @@ def test_each_credential_reader_refuses_every_ref_but_main(workflow_name):
     # created it with the "main only" deployment branch rule. Until then GitHub
     # creates the missing environment on first use with no protection rules, so
     # `environment:` alone would hand the credentials to a side-branch
-    # dispatch. The job's `if:` refuses every ref but main in the workflow
-    # file itself, which makes merging this change safe before the repository
-    # settings exist. Keep both gates: the environment remains the primary one.
+    # dispatch. The job's `if:` refuses every ref but main in the reviewed file,
+    # which stops an accidental non-main dispatch of that file; it is not a
+    # security boundary, because the run executes the selected branch's copy
+    # and that copy can delete the guard. Keep both gates, and close #404 by
+    # deleting the repository-scoped secret copies once the environments hold
+    # them.
     workflow = _load(workflow_name)
 
     for job_name in EXPECTED_ENVIRONMENTS[workflow_name]:

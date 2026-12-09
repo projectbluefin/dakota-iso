@@ -20,11 +20,13 @@ jobs:
   count:
     runs-on: ubuntu-latest
     # The Cloudflare token lives in the r2-observability environment, whose
-    # deployment branch rule allows main only. A workflow_dispatch from any other
-    # branch therefore gets no token, so modified workflow code on a side branch
-    # cannot read observability data (#404). The `if:` refuses every other ref in
-    # code as well, so this holds even before a maintainer creates the
-    # environment: GitHub creates a missing environment unprotected on first use.
+    # deployment branch rule allows main only. A workflow_dispatch from a branch
+    # the environment does not allow is refused it, so this job never starts
+    # (#404). The `if:` only refuses an accidental non-main dispatch of this
+    # unmodified file; it is not a security boundary, because the run executes
+    # the selected branch's copy, which can delete it. While the
+    # repository-scoped copy of the token exists, any branch can still read
+    # that copy; deleting it is what closes #404.
     if: github.ref == 'refs/heads/main'
     environment: r2-observability
     steps:

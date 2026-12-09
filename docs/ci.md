@@ -117,19 +117,20 @@ Three rules for anyone changing these workflows:
   `tests/test_workflow_protected_environments.py` fails when a reader in any of
   these files reads a protected secret without one, and when a workflow outside
   that list reads a protected secret at all.
-- **Both gates are required, and the order still matters.** GitHub creates a
-  missing environment on first use with no protection rules, so every job that
-  reads a protected credential also carries
-  `if: github.ref == 'refs/heads/main'`. The reviewed workflow therefore refuses
-  a side-branch dispatch itself, and merging is safe even before the environments
-  exist. Still create the environments and restrict them to `main` before relying
-  on them: the environment is the gate GitHub enforces regardless of what a
-  side branch's copy of the workflow says, while the `if:` is code that copy can
-  edit away. Then copy the secret to environment scope, merge the workflow
-  change, and only then delete the repository-scoped copies — those copies are
-  what the publish lanes read until they declare the environment (and what any
-  side-branch workflow that drops the environment and the `if:` still reads), so
-  deleting them earlier breaks the nightly upload.
+- **Both gates are required, and the order still matters.** Every job that
+  reads a protected credential carries
+  `if: github.ref == 'refs/heads/main'` next to its `environment:`. The `if:`
+  stops an accidental non-main dispatch of the unmodified reviewed file; it is
+  not a security boundary, because the run executes the selected branch's copy
+  of the file and that copy can delete the guard. The environment's
+  `main`-only branch rule is the gate GitHub enforces, but it gates only the
+  environment-scoped copy, so it protects nothing while a repository-scoped
+  copy of the same secret exists. Create the environments and restrict them to
+  `main`, copy the secrets to environment scope, merge the workflow change, and
+  only then delete the repository-scoped copies — those copies are what the
+  publish lanes read until the workflow change is merged, and what any
+  side-branch workflow that drops the environment still reads. Deleting them
+  too early breaks the nightly upload; never deleting them leaves #404 open.
   See [`docs/r2-promotion.md`](r2-promotion.md) for the exact steps.
 
 The daily stats run and the nightly publish run are schedules on the default

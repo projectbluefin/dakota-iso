@@ -38,17 +38,17 @@ jobs:
     # The R2 write credentials live in the r2-production environment, whose
     # deployment branch rule allows main only. This workflow also takes a
     # workflow_dispatch, and GitHub runs the copy of the workflow on the
-    # branch that was picked: a dispatch from any other branch is refused
-    # the environment, so this job never starts and the credentials are never
-    # handed to it (#404). `environment` is a job-level key — GitHub Actions
-    # has no step-level form, and a step-level key is rejected as invalid
-    # workflow syntax.
+    # branch that was picked: a dispatch from a branch the environment does
+    # not allow is refused the environment, so this job never starts (#404).
+    # `environment` is a job-level key — GitHub Actions has no step-level form,
+    # and a step-level key is rejected as invalid workflow syntax.
     #
-    # The `if:` is a code-level backstop: GitHub creates a missing environment
-    # on first use with no protection rules, so until a maintainer creates
-    # r2-production with its branch rule the environment alone would hand the
-    # credentials to a side-branch dispatch. This job refuses every ref but
-    # main itself, whether or not those settings exist yet.
+    # The `if:` refuses an accidental non-main dispatch of this unmodified
+    # file. It is not a security boundary: the run executes the selected
+    # branch's copy, which can delete it, and while repository-scoped copies
+    # of the secrets exist any branch can read those copies without this job.
+    # The environment branch rule plus deleting the repository-scoped copies
+    # is what closes #404.
     if: github.ref == 'refs/heads/main'
     environment: r2-production
 
