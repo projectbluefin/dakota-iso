@@ -6,6 +6,8 @@
 #   1. Seeds /var/lib/flatpak/repo from the build cache (warm start)
 #   2. Reconciles to match /tmp/flatpaks-list (only deltas downloaded)
 #   3. Saves the repo back to the cache for next build
+#   4. Removes what the medium does not ship (Locale extensions, GL.default
+#      branches shadowed by -extra) -- after the save, so the warm cache keeps them
 #
 # /tmp/flatpaks-list is COPYd by the Containerfile so it's always current.
 # Requires network at build time; CAP_SYS_ADMIN for dbus.

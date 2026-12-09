@@ -560,6 +560,27 @@ class TestLocaleExtensions(InstallFlatpaksHarness):
         self.assertEqual(uninstalls[-2], "uninstall --system --noninteractive --unused")
         self.assertIn(".Locale/", uninstalls[-1])
 
+    def test_locales_are_removed_after_the_cache_save(self):
+        self._stub("rsync", 'echo "rsync $*" >>"$STUB_CALLS"\n')
+        self.assert_ok(self.run_script(STUB_RUNTIMES=self.write_runtimes(self.RUNTIMES)))
+        lines = self.calls.read_text().splitlines()
+        save = max(i for i, ln in enumerate(lines) if ln.startswith("rsync ") and "--delete" in ln)
+        trim = next(i for i, ln in enumerate(lines) if ln.startswith("flatpak uninstall") and ".Locale/" in ln)
+        self.assertLess(save, trim)
+
+    def test_shadowed_gl_is_removed_after_the_cache_save(self):
+        self._stub("rsync", 'echo "rsync $*" >>"$STUB_CALLS"\n')
+        runtimes = self.RUNTIMES + ["org.freedesktop.Platform.GL.default/x86_64/25.08-extra"]
+        self.assert_ok(self.run_script(STUB_RUNTIMES=self.write_runtimes(runtimes)))
+        lines = self.calls.read_text().splitlines()
+        save = max(i for i, ln in enumerate(lines) if ln.startswith("rsync ") and "--delete" in ln)
+        trim = next(
+            i for i, ln in enumerate(lines)
+            if ln.startswith("flatpak uninstall")
+            and ln.endswith(" org.freedesktop.Platform.GL.default/x86_64/25.08")
+        )
+        self.assertLess(save, trim)
+
     def test_no_locale_extensions_means_no_extra_uninstall(self):
         self.assert_ok(self.run_script(STUB_RUNTIMES=self.write_runtimes(self.RUNTIMES[:1])))
         self.assertFalse([c for c in self.flatpak_calls() if ".Locale" in c and c.startswith("uninstall")])
