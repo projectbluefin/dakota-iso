@@ -179,9 +179,12 @@ def test_each_credential_reader_refuses_every_ref_but_main(workflow_name):
         condition = " ".join(
             str(workflow["jobs"][job_name].get("if") or "").split()
         ).replace('"', "'")
-        assert MAIN_ONLY_GUARD in condition, (
+        condition = (
+            condition.removeprefix("${{").removesuffix("}}").strip()
+        )
+        assert condition == MAIN_ONLY_GUARD, (
             f"job {job_name!r} in {workflow_name} reads a protected credential but "
-            f"does not refuse non-main refs in code; expected an if: containing "
+            f"does not refuse non-main refs in code; expected exactly "
             f"{MAIN_ONLY_GUARD!r}, got {condition!r}"
         )
 
