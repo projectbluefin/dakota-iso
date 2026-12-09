@@ -45,10 +45,39 @@ gh workflow run build-iso.yml --ref main
 | Plain Install E2E | `test-plain-install.yml` | Push to main (docs ignored), merge queue (stable leg only), PRs (the `Plain E2E gate` check only), weekly Tue 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | GUI Installer E2E | `scheduled-gui-installer.yml` | Weekly Wed 04:00 UTC, `workflow_dispatch` |
 | Btrfs seed fs-verity qualification | `btrfs-seed-verity.yml` | `workflow_dispatch` only (`image_ref`, default `dakota:testing`) — non-publishing gate 1 of #395 |
+| Prototype raw medium boot | `test-raw-installer.yml` | Installer-input PRs to main, `workflow_dispatch` — non-publishing boot smoke; serial log only |
+| Experimental gnome-setup EROFS E2E | `test-gnome-setup-erofs.yml` | Installer-input PRs to main, `workflow_dispatch` — non-publishing scripted + GUI install E2E; logs/screenshots only |
 | ShellCheck Lint + Pinned fetches | `lint.yml` | PRs to main, push to main |
 | Python Unit Tests | `test.yml` | PRs to main, push to main |
 | R2 Download Stats | `r2-download-stats.yml` | Daily 06:00 UTC, `workflow_dispatch` — counts public ISO downloads from R2 Data Access Logs; needs `CF_OBSERVABILITY_TOKEN` secret |
 | Re-run E2E infra failures | `rerun-e2e-infra-failures.yml` | `workflow_run` of the four E2E lanes (Dakota build, Utah build, LUKS, Plain); `workflow_dispatch` with `run_id` classifies only |
+
+## Experimental gnome-setup EROFS E2E (non-publishing)
+
+`test-gnome-setup-erofs.yml` qualifies the experimental EROFS/gnome-setup
+medium on installer-input pull requests and by manual dispatch. It builds the
+medium with `just installer-iso`, runs the scripted install and installed-boot
+checks, then repeats the install through gnome-setup's GUI, first boot, login
+and a bundled app. It uploads logs and screenshots as diagnostic artifacts
+only. It has no schedule, OIDC signing permission, R2 credentials, or release
+artifact.
+
+This lane is not Dakota's ISO pipeline. Dakota's ISOs come from
+`projectbluefin/dakota` and use its no-restart installer; the EROFS track here
+reboots after installation and is experimental.
+
+### Prototype raw medium boot
+
+`test-raw-installer.yml` is the smaller, non-publishing smoke lane for the raw
+ext4 medium. `image-installer/test-raw-boot.sh` attaches the unmodified image
+as a read-only disk with networking disabled and waits for
+`DAKOTA_LIVE_READY` on serial. This is a boot smoke check, not the GUI install,
+recovery, or installed-boot gate; only its serial log is uploaded.
+
+On hosted runners, root `PARTTYPE` from `lsblk` may be empty even with blkid
+probing enabled. The raw builder fills missing loop partition types from
+`sfdisk --json` on the parent disk and leaves bootc's UUID validation in place.
+It does not replace reported types or change the installed tools.
 
 ### CI alert cancellation handling (2026-11-14)
 
