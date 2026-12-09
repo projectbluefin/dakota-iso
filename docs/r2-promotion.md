@@ -196,7 +196,7 @@ rule allows `main` only.
 |---|---|---|---|
 | `r2-production` | `promote` job in `promote-release.yml` | `RCLONE_CONFIG_R2_ACCESS_KEY_ID`, `RCLONE_CONFIG_R2_SECRET_ACCESS_KEY`, `RCLONE_CONFIG_R2_ENDPOINT` | `main` only |
 | `r2-production` | `build-and-publish` job in `build-iso.yml` (nightly Dakota publish) | the same three | `main` only |
-| `r2-production` | `build-and-publish` job in `build-iso-utah.yml` (monthly Utah publish) | the same three | `main` only |
+| `r2-production` | `build-and-publish` job in `build-iso-utah.yml` (on-demand Utah build) | the same three | `main` only |
 | `r2-production` | `publish` job in `publish-utah-installer.yml` (monthly Utah installer medium) | the same three | `main` only |
 | `r2-observability` | `count` job in `r2-download-stats.yml` | `CF_OBSERVABILITY_TOKEN` | `main` only |
 
@@ -455,7 +455,8 @@ What an agent or maintainer should do differently:
 - A scheduled job cannot wait for a human approval, so an environment that a
   scheduled workflow uses must not require reviewers. Both environments stay
   reviewer-free: `r2-observability` carries the daily stats run, and
-  `r2-production` now carries the nightly and monthly publish lanes as well,
+  `r2-production` now carries the nightly Dakota build and the monthly Utah
+  installer publish as well,
   which run on a schedule too. A required reviewer on `r2-production` would
   hang the nightly publish job forever, so a reviewer for the manual promotion
   tool needs an environment of its own.
