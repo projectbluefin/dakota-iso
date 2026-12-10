@@ -41,6 +41,16 @@ jobs:
   promote:
     name: Promote ${{ inputs.variant }} -> ${{ inputs.release_name }}
     runs-on: ubuntu-26.04
+    # The R2 credentials live in the r2-production environment, whose deployment
+    # branch rule allows main only. A workflow_dispatch from a branch the
+    # environment does not allow is refused the environment, so this job never
+    # starts with credentials (#404). The `if:` only refuses an accidental
+    # non-main dispatch of this unmodified file; it is not a security boundary,
+    # because the run executes the selected branch's copy, which can delete it.
+    # While repository-scoped copies of the secrets exist, any branch can still
+    # read those copies; deleting them is what closes #404.
+    if: github.ref == 'refs/heads/main'
+    environment: r2-production
     steps:
       - name: Validate release name
         id: names

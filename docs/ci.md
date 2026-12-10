@@ -38,9 +38,9 @@ gh workflow run build-iso.yml --ref main
 
 | Workflow | File | Trigger |
 |---|---|---|
-| Dakota Build & Publish | `build-iso.yml` | Daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`) |
-| Utah Build & Publish | `build-iso-utah.yml` | `workflow_dispatch` only (monthly retired; bluefin entries retired in #228) |
-| Utah Installer Publish | `publish-utah-installer.yml` | Monthly 8th 05:00 UTC, `workflow_dispatch` — publishes the gnome-setup medium (raw.xz + hybrid ISO) that replaces the fisherman live ISO |
+| Dakota Build & Publish | `build-iso.yml` | Daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`); reads the R2 credentials from the `r2-production` environment |
+| Utah Build & Publish | `build-iso-utah.yml` | `workflow_dispatch` only (monthly retired; bluefin entries retired in #228); reads the R2 credentials from the `r2-production` environment |
+| Utah Installer Publish | `publish-utah-installer.yml` | Monthly 8th 05:00 UTC, `workflow_dispatch` (`skip_upload`, `iso`) — publishes the gnome-setup medium (raw.xz + hybrid ISO) that replaces the fisherman live ISO; signs `utah-installer-latest.raw.xz` and `.iso` and reads the R2 credentials from the `r2-production` environment |
 | LUKS E2E Test | `test-luks-install.yml` | Push to main (docs ignored), weekly Mon 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | Plain Install E2E | `test-plain-install.yml` | Push to main (docs ignored), merge queue (stable leg only), PRs (the `Plain E2E gate` check only), weekly Tue 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | GUI Installer E2E | `scheduled-gui-installer.yml` | Weekly Wed 04:00 UTC, `workflow_dispatch` |
@@ -49,7 +49,7 @@ gh workflow run build-iso.yml --ref main
 | Experimental gnome-setup EROFS E2E | `test-gnome-setup-erofs.yml` | Installer-input PRs to main, `workflow_dispatch` — non-publishing scripted + GUI install E2E; logs/screenshots only |
 | ShellCheck Lint + Pinned fetches | `lint.yml` | PRs to main, push to main |
 | Python Unit Tests | `test.yml` | PRs to main, push to main |
-| R2 Download Stats | `r2-download-stats.yml` | Daily 06:00 UTC, `workflow_dispatch` — counts public ISO downloads from R2 Data Access Logs; needs `CF_OBSERVABILITY_TOKEN` secret |
+| R2 Download Stats | `r2-download-stats.yml` | Daily 06:00 UTC, `workflow_dispatch` — counts public ISO downloads from R2 Data Access Logs; reads the `CF_OBSERVABILITY_TOKEN` secret from the `r2-observability` environment |
 | Re-run E2E infra failures | `rerun-e2e-infra-failures.yml` | `workflow_run` of the four E2E lanes (Dakota build, Utah build, LUKS, Plain); `workflow_dispatch` with `run_id` classifies only |
 
 ## Experimental gnome-setup EROFS E2E (non-publishing)
@@ -78,6 +78,64 @@ On hosted runners, root `PARTTYPE` from `lsblk` may be empty even with blkid
 probing enabled. The raw builder fills missing loop partition types from
 `sfdisk --json` on the parent disk and leaves bootc's UUID validation in place.
 It does not replace reported types or change the installed tools.
+
+### Protected deployment environments for the release tools (2026-11-25)
+
+Five workflows read long-lived Cloudflare credentials, and all five take a
+`workflow_dispatch`. Every reader now sits behind a GitHub deployment
+environment:
+
+| Workflow | Reader | Environment | Secret it reads |
+|---|---|---|---|
+| `r2-download-stats.yml` | `count` job | `r2-observability` | `CF_OBSERVABILITY_TOKEN` |
+| `promote-release.yml` | `promote` job | `r2-production` | `RCLONE_CONFIG_R2_ACCESS_KEY_ID`, `RCLONE_CONFIG_R2_SECRET_ACCESS_KEY`, `RCLONE_CONFIG_R2_ENDPOINT` |
+| `build-iso.yml` | `build-and-publish` job | `r2-production` | the same three |
+| `build-iso-utah.yml` | `build-and-publish` job | `r2-production` | the same three |
+| `publish-utah-installer.yml` | `publish` job | `r2-production` | the same three |
+
+The reason is the dispatch model. A `workflow_dispatch` needs the workflow file to
+exist on the default branch, but the run then executes the copy of the workflow on
+the branch you picked. A collaborator with write access could put altered workflow
+code on a side branch, dispatch it, and read credentials that live at repository
+scope. With the credentials at environment scope and the environment's deployment
+branch rule set to `main` only, that dispatch gets no credentials at all. The two
+publish lanes carry the environment on their `build-and-publish` job, because
+`environment:` is a job-level key: GitHub Actions has no step-level form. The
+cost of that is that a dispatch from any other branch is refused the
+environment and the whole job does not run — not just the upload step.
+
+Three rules for anyone changing these workflows:
+
+- **`environment:` is job-level only.** GitHub Actions defines it under
+  `jobs.<job_id>`, never under a step. A step-level `environment:` is not a
+  narrower gate, it is invalid workflow syntax, and GitHub rejects the whole
+  workflow file ("Unexpected value 'environment'") — both ISO publish
+  workflows stopped running that way (#407). Put the environment on the job
+  that reads the credential; `tests/test_workflow_protected_environments.py`
+  fails on a step-level key in any workflow.
+- **A new job or step that reads a credential needs an environment that gates it.**
+  `tests/test_workflow_protected_environments.py` fails when a reader in any of
+  these files reads a protected secret without one, and when a workflow outside
+  that list reads a protected secret at all.
+- **Both gates are required, and the order still matters.** Every job that
+  reads a protected credential carries
+  `if: github.ref == 'refs/heads/main'` next to its `environment:`. The `if:`
+  stops an accidental non-main dispatch of the unmodified reviewed file; it is
+  not a security boundary, because the run executes the selected branch's copy
+  of the file and that copy can delete the guard. The environment's
+  `main`-only branch rule is the gate GitHub enforces, but it gates only the
+  environment-scoped copy, so it protects nothing while a repository-scoped
+  copy of the same secret exists. Create the environments and restrict them to
+  `main`, copy the secrets to environment scope, merge the workflow change, and
+  only then delete the repository-scoped copies — those copies are what the
+  publish lanes read until the workflow change is merged, and what any
+  side-branch workflow that drops the environment still reads. Deleting them
+  too early breaks the nightly upload; never deleting them leaves #404 open.
+  See [`docs/r2-promotion.md`](r2-promotion.md) for the exact steps.
+
+The daily stats run and the nightly publish run are schedules on the default
+branch, so the `main`-only rule does not block them — and neither environment
+may require an approving reviewer, because a scheduled run cannot collect one.
 
 ### CI alert cancellation handling (2026-11-14)
 

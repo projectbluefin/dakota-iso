@@ -81,7 +81,18 @@ jobs:
 
   publish:
     needs: [resolve, e2e]
+    # The environment is the gate: the R2 write credentials live at environment
+    # scope, and its main-only branch rule refuses a dispatch from any other
+    # branch (which would run that branch's copy of this file). The `if:`
+    # refuses an accidental non-main dispatch of this unmodified file; it is
+    # not a security boundary, because that branch's copy can delete it, and
+    # repository-scoped copies of the secrets stay readable from any branch
+    # until they are deleted (#404).
     if: github.ref == 'refs/heads/main'
+    # A side-branch copy that keeps this environment is refused it and gets no
+    # credentials; a copy that removes the environment reads the
+    # repository-scoped copies until they are deleted.
+    environment: r2-production
     runs-on: ubuntu-26.04
     timeout-minutes: 300
     permissions:
