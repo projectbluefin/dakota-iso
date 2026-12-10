@@ -153,6 +153,44 @@ iso-sd-boot target:
     INSTALLER_CHANNEL={{installer_channel}} \
     COMPRESSION={{compression}} \
     bash scripts/iso-sd-boot.sh
+# Build an experimental raw medium offering gnome-setup on Dakota.
+# This does not replace or publish the Dakota live ISO.
+experimental-raw-medium out="output/dakota-raw.img":
+    #!/usr/bin/bash
+    set -euo pipefail
+    (( EUID == 0 )) || { echo "Run with sudo just experimental-raw-medium from a terminal." >&2; exit 1; }
+    just experimental-raw-container
+    bash image-installer/build-raw-image.sh localhost/dakota-gnome-setup-live {{quote(out)}} "$(cat dakota/payload_ref)"
+
+# Build an experimental EROFS test medium offering gnome-setup on Dakota:
+# the raw medium above, the offline Flatpak set baked into its /var, and the
+# root packed as EROFS (LZMA) with an El Torito catalog. This is a test
+# artifact only; Dakota ISOs are built and published from projectbluefin/dakota.
+# Output: output/dakota-gnome-setup.iso
+installer-iso work="/var/tmp/dakota-installer":
+    #!/usr/bin/bash
+    set -euo pipefail
+    (( EUID == 0 )) || { echo "Run with sudo just installer-iso from a terminal." >&2; exit 1; }
+    work={{quote(work)}}
+    rm -rf "${work}" output/dakota-gnome-setup.iso output/dakota-gnome-setup.flatpak-apps
+    mkdir -p "${work}/var/lib/flatpak" output
+    just experimental-raw-medium "${work}/dakota-raw.img"
+    ref=$(scripts/verify-image-signature.sh "$(cat dakota/payload_ref)")
+    podman run --rm --privileged --network=host \
+        -v "${work}/var/lib/flatpak:/var/lib/flatpak" \
+        -v "$PWD/live/src:/src:ro" -v "$PWD/live/src/flatpaks:/tmp/flatpaks-list:ro" \
+        -e INSTALLER_CHANNEL=none -e TARGET=dakota-nvidia "${ref}" bash /src/install-flatpaks.sh
+    flatpak_apps="$(ls "${work}/var/lib/flatpak/app" | wc -l)"
+    echo "${flatpak_apps}" > output/dakota-gnome-setup.flatpak-apps
+    bash image-installer/build-erofs-medium.sh "${work}/dakota-raw.img" "${work}/var" output/dakota-gnome-setup.iso
+    rm -rf "${work}"
+
+experimental-raw-container:
+    #!/usr/bin/bash
+    set -euo pipefail
+    ref=$(scripts/verify-image-signature.sh "$(cat dakota/payload_ref)")
+    podman build --build-arg "SOURCE_IMAGE=${ref}" -t localhost/dakota-gnome-setup-live -f image-installer/Containerfile image-installer
+
 iso target:
     #!/usr/bin/bash
     set -euo pipefail

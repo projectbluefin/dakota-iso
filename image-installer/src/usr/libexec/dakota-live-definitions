@@ -1,0 +1,43 @@
+#!/usr/bin/bash
+# Prepare runtime configuration for Dakota's experimental live medium.
+set -euo pipefail
+
+out=/run/dakota-live/repart.d
+mkdir -p "${out}"
+
+root_part=""
+if mountpoint -q /sysroot; then
+    root_part="$(findmnt -n -o SOURCE /sysroot 2>/dev/null || true)"
+fi
+if [[ -z "${root_part}" ]]; then
+    root_uuid=""
+    read -r -a cmdline </proc/cmdline
+    for arg in "${cmdline[@]}"; do
+        case "${arg}" in root=UUID=*) root_uuid="${arg#root=UUID=}" ;; esac
+    done
+    [[ -n "${root_uuid}" ]] && root_part="$(realpath "/dev/disk/by-uuid/${root_uuid}" 2>/dev/null || true)"
+fi
+[[ -n "${root_part}" ]] || { echo "could not determine medium root partition" >&2; exit 1; }
+
+src_disk="/dev/$(lsblk -rno PKNAME "${root_part}")"
+tpm2=0
+if [[ "$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null)" == 2 ]]; then
+    tpm2=1
+fi
+
+root_fstype="$(blkid -p -s TYPE -o value -- "${root_part}" 2>/dev/null || true)"
+if [[ "${root_fstype}" == erofs ]]; then
+    # dakota-live-definitions.py ESP_COPY_SOURCE: the installed ESP is filled
+    # from the medium's, file by file.
+    esp_part=""
+    for part in $(lsblk -rnpo NAME,TYPE "${src_disk}" | awk '$2 == "part" {print $1}'); do
+        if [[ "$(blkid -p -s PART_ENTRY_TYPE -o value -- "${part}" | tr '[:upper:]' '[:lower:]')" == c12a7328-f81f-11d2-ba4b-00a0c93ec93b ]]; then
+            esp_part="${part}"
+        fi
+    done
+    [[ -n "${esp_part}" ]] || { echo "no ESP on the medium ${src_disk}" >&2; exit 1; }
+    mkdir -p /run/dakota-live/esp
+    mountpoint -q /run/dakota-live/esp || mount -t vfat -o ro,nosuid,nodev,noexec -- "${esp_part}" /run/dakota-live/esp
+fi
+sfdisk --json "${src_disk}" |
+    python3 /usr/libexec/dakota-live-definitions.py "${out}" "${root_part}" "${tpm2}" "${root_fstype}"
