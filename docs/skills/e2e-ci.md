@@ -216,7 +216,7 @@ sudo env \
 ### sudo-rs ignores `sudo -E` on ubuntu-26.04 (2026-11-19)
 
 **Symptom:** a step `env:` block has no effect on ubuntu-26.04 runners — the
-squashfs comes out zstd-3, not zstd-15, so the ISO is ~0.7 GB larger.
+squashfs comes out zstd-3, not zstd-19, so the ISO is ~0.7 GB larger.
 
 **Root cause:** Ubuntu 25.10+/26.04 defaults to **sudo-rs**, which always sets
 `env_reset` and does not implement `-E`. `sudo -E bash scripts/...` drops the
