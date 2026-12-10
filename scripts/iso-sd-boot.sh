@@ -213,7 +213,7 @@ _ns_build_squashfs() {
     mkdir -p "${SQUASHFS_ROOT}/proc" "${SQUASHFS_ROOT}/sys" "${SQUASHFS_ROOT}/dev" \
         "${SQUASHFS_ROOT}/run" "${SQUASHFS_ROOT}/tmp"
     SFS_LEVEL=3; SFS_BLOCK=131072
-    [[ "${COMPRESSION}" == "release" ]] && { SFS_LEVEL=15; SFS_BLOCK=1048576; }
+    [[ "${COMPRESSION}" == "release" ]] && { SFS_LEVEL=19; SFS_BLOCK=1048576; }
     mksquashfs "${SQUASHFS_ROOT}" "${SQUASHFS}" \
         -noappend -comp zstd -Xcompression-level "${SFS_LEVEL}" -b "${SFS_BLOCK}" \
         -processors 4 \

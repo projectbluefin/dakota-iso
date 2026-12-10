@@ -130,14 +130,14 @@ jobs:
             /var/iso-build/dakota-nvidia.rootfs.sfs \
             /var/iso-build/dakota-nvidia-boot.tar
 
-      - name: Assert release compression (zstd-15)
+      - name: Assert release compression (zstd-19)
         run: |
           # Regression guard for the whole env-plumbing class: release uses 1M
           # squashfs blocks, fast uses 128K. Fail the build if we silently got
           # zstd-3 (ISO balloons ~0.7 GB and R2 ships the bigger artifact).
           sudo unsquashfs -s /var/iso-build/dakota-nvidia.rootfs.sfs \
             | grep -q 'Block size 1048576' \
-            || { echo "ERROR: squashfs is not zstd-15 (block size != 1048576)" >&2; exit 1; }
+            || { echo "ERROR: squashfs is not zstd-19 (block size != 1048576)" >&2; exit 1; }
 
       - name: Verify bound OCI media receipt is embedded
         run: |

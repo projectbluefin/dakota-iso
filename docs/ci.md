@@ -591,7 +591,7 @@ unified VFS-embedded ISO.
 ### Release compression for production ISOs (2026-06)
 
 `scripts/build-live-squashfs.sh` defaults to zstd level 3 (`SUPERISO_COMPRESSION=fast`).
-CI sets `SUPERISO_COMPRESSION=release` (zstd-15, 1M blocks) in the squashfs build step —
+CI sets `SUPERISO_COMPRESSION=release` (zstd-19, 1M blocks) in the squashfs build step —
 this produces ~20% smaller ISOs at ~5× longer squashfs build time. Always use `release`
 for ISOs published to R2. Use `fast` only for local testing.
 
@@ -605,7 +605,7 @@ the step still declares `SUPERISO_COMPRESSION: release`.
 sudo-rs always enables `env_reset` and does not implement `-E`/`--preserve-env`
 — the flag is accepted but the step environment never reaches
 `scripts/build-live-squashfs.sh`. The script fell back to its `fast` default
-(zstd-3, 128 KB blocks) instead of `release` (zstd-15, 1 MB), growing the
+(zstd-3, 128 KB blocks) instead of `release` (zstd-19, 1 MB), growing the
 squashfs 5.5 GB → 6.2 GB and the ISO 5.6 GB → 6.3 GB — still under the ≤6.5 GB
 single-copy target, but ~0.7 GB larger than a release build should be.
 `SUPERISO_TMPDIR=/var/iso-build` is dropped by the same mechanism, silently

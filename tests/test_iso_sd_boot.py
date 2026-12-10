@@ -28,7 +28,7 @@ Covered behaviour
 5. Non-composefs mode (composefs=false) builds the payload without squash to preserve ostree commits,
    and embeds into overlay containers-storage.
 6. Compression selection sets mksquashfs block size and compression level (fast: level 3,
-   128K; release: level 15, 1M).
+   128K; release: level 19, 1M).
 7. Final delegation to live/src/build-iso.sh passes --title, boot-files tar, rootfs squashfs,
    and output ISO path.
 8. A ghcr.io/projectbluefin payload_ref is cosign-verified through
@@ -649,7 +649,7 @@ class TestIsoSdBootComposefsAndCompression(IsoSdBootHarness):
         )
 
     def test_compression_fast_vs_release(self):
-        """COMPRESSION=fast uses level 3 and 128K block; release uses level 15 and 1M block."""
+        """COMPRESSION=fast uses level 3 and 128K block; release uses level 19 and 1M block."""
         # Fast compression (default)
         res_fast = self.run_script(env_vars={"TARGET": "dakota", "COMPRESSION": "fast"})
         self.assertEqual(res_fast.returncode, 0)
@@ -665,7 +665,7 @@ class TestIsoSdBootComposefsAndCompression(IsoSdBootHarness):
         self.assertEqual(res_rel.returncode, 0)
         rel_calls = self.recorded_calls()
         mksfs_rel = [c for c in rel_calls if c.startswith("mksquashfs ")][0]
-        self.assertIn("-Xcompression-level 15", mksfs_rel)
+        self.assertIn("-Xcompression-level 19", mksfs_rel)
         self.assertIn("-b 1048576", mksfs_rel)
 
 
