@@ -561,6 +561,14 @@ a commit on `tuna-os/fisherman`'s `dev` branch. A Renovate `git-refs` custom man
 `renovate.json` bumps that SHA; it matches `checkout --detach <sha> # dev`, so keep the
 trailing `# dev` comment when editing the line.
 
+Image pins in `justfile` and `image-installer/build-erofs-medium.sh` use a second
+custom manager. No built-in manager reads those files, so a `regex` manager matches
+`<repo>:<tag>@sha256:<digest>` there. It covers `ghcr.io` and
+`registry.fedoraproject.org` refs. When you add an image pin to either file, extend
+that manager when the registry is new; `tests/test_renovate_image_pins.py` fails when
+a pinned image in them is not matched, because an unmatched pin never receives an
+update.
+
 ## test.yml — Python Unit Tests
 
 Runs `pytest tests/ -v` against Python 3.11.
