@@ -8,6 +8,20 @@
     "enabled": true,
     "pinDigests": true
   },
+  "customManagers": [
+    {
+      "description": "Digest-pinned images written in the justfile and in shell scripts, which no built-in manager reads (#536).",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^justfile$/",
+        "/^image-installer/build-erofs-medium\\.sh$/"
+      ],
+      "matchStrings": [
+        "(?<depName>(?:ghcr\\.io|registry\\.fedoraproject\\.org)/[a-z0-9._/-]+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
     {
       "description": "Third-party GitHub Actions updates wait three days after release, then Renovate automerges them. The hive also merges Renovate PRs once the required checks pass, because mergeraptor is a trusted bot.",
