@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Install just
-        uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17 (just)
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18 (just)
         with:
           tool: just
       - name: Prepare host (podman storage and work dir on /mnt, QEMU, KVM, swtpm)
