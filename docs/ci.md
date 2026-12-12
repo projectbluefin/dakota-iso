@@ -556,10 +556,12 @@ The job runs in `mode: warn` (findings are reported, never blocking) pending the
 [#294](https://github.com/projectbluefin/dakota-iso/issues/294) follow-up that flips it
 to `mode: fail` once the findings are cleared or allowlisted.
 
-The E2E fisherman clones (`test-luks-install.yml`, `test-plain-install.yml`) are pinned to
-a commit on `tuna-os/fisherman`'s `dev` branch. A Renovate `git-refs` custom manager in
-`renovate.json` bumps that SHA; it matches `checkout --detach <sha> # dev`, so keep the
-trailing `# dev` comment when editing the line.
+The E2E workflows (`test-luks-install.yml`, `test-plain-install.yml`) do not clone or
+pin fisherman. They build a debug ISO for each `installer_channel` matrix leg and run the
+fisherman shipped inside it: the installer Flatpak for that channel (`dev` or `stable`)
+carries the binary, and `live/src/configure-live.sh` symlinks it to
+`/usr/local/bin/fisherman`. A new fisherman therefore reaches E2E through a new installer
+Flatpak build, not through a Renovate update in this repository.
 
 Image pins in `justfile` and `image-installer/build-erofs-medium.sh` use a custom
 manager. No built-in manager reads those files, so a `regex` manager matches
