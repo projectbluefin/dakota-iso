@@ -18,7 +18,9 @@ strictly older than the baseline image.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -316,6 +318,133 @@ class ResolveUtahCandidateTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(self.mod.CandidateError, "no E2E-promoted"):
             self.mod.resolve_candidate(base_ref, runner=empty_runner)
+
+    def test_ignores_failed_or_non_digest_statuses_for_promotion(self):
+        # A failed or pending E2E status, or a description that is not a
+        # digest, is not promotion evidence even when it is otherwise complete.
+        repo = "ghcr.io/projectbluefin/utah"
+        base_ref = f"{repo}@{BASE_DIGEST}"
+
+        def rows(state, description):
+            return "\n".join(
+                json.dumps(
+                    {
+                        "context": f"{ctx}/utah",
+                        "state": state,
+                        "description": description,
+                        "creator": "github-actions[bot]",
+                    }
+                )
+                for ctx in ("e2e/post-testing", "e2e/testsuite")
+            )
+
+        for label, bad_status in (
+            ("failure state", rows("failure", PREV_DAY_LATE_DIGEST)),
+            ("pending state", rows("pending", PREV_DAY_LATE_DIGEST)),
+            ("non-digest description", rows("success", "E2E passed")),
+        ):
+            with self.subTest(case=label):
+                runner = FakeRunner(
+                    tags=["testing-20261206-aaaaaaa", "testing-20261205-bbbbbbb"],
+                    configs={
+                        base_ref: oci_config("2026-12-07T01:00:00Z", "testing-20261207-22ee0fb"),
+                        f"{repo}@{PREV_DAY_LATE_DIGEST}": oci_config(
+                            "2026-12-06T12:00:00Z", "testing-20261206-aaaaaaa"
+                        ),
+                        f"{repo}@{PREV_DAY_EARLY_DIGEST}": oci_config(
+                            "2026-12-05T12:00:00Z", "testing-20261205-bbbbbbb"
+                        ),
+                    },
+                    statuses={
+                        "aaaaaaa": bad_status,
+                        "bbbbbbb": promoted_statuses("utah", PREV_DAY_EARLY_DIGEST),
+                    },
+                )
+                self.assertEqual(
+                    self.mod.resolve_candidate(base_ref, runner=runner),
+                    f"{repo}@{PREV_DAY_EARLY_DIGEST}",
+                )
+
+    def test_creator_login_accepts_raw_api_creator_object(self):
+        # Raw GitHub status rows carry creator as an object, not a login string.
+        statuses = [
+            {
+                "context": f"{ctx}/utah",
+                "state": "success",
+                "description": PREV_DAY_LATE_DIGEST,
+                "creator": {"login": "github-actions[bot]"},
+            }
+            for ctx in ("e2e/post-testing", "e2e/testsuite")
+        ]
+        self.assertEqual(
+            self.mod.promoted_digest_for_commit(statuses, "utah"), PREV_DAY_LATE_DIGEST
+        )
+        for creator in ({"login": None}, {}, None, 42):
+            with self.subTest(creator=creator):
+                for row in statuses:
+                    row["creator"] = creator
+                self.assertIsNone(self.mod.promoted_digest_for_commit(statuses, "utah"))
+
+    def test_parse_created_rejects_missing_unparseable_or_naive_timestamps(self):
+        for raw, pattern in (
+            ("", "missing or invalid"),
+            (None, "missing or invalid"),
+            ("yesterday", "unparseable"),
+            ("2026-12-06T12:00:00", "lacks timezone"),
+        ):
+            with self.subTest(raw=raw), self.assertRaisesRegex(self.mod.CandidateError, pattern):
+                self.mod.parse_created(raw)
+        self.assertEqual(
+            self.mod.parse_created("2026-12-06T13:00:00+01:00").isoformat(),
+            "2026-12-06T12:00:00+00:00",
+        )
+
+    def test_fails_closed_on_registry_errors_instead_of_skipping(self):
+        repo = "ghcr.io/projectbluefin/utah"
+        base_ref = f"{repo}@{BASE_DIGEST}"
+        base_cfg = oci_config("2026-12-07T01:00:00Z", "testing-20261207-22ee0fb")
+
+        def runner_for(*, inspect, list_tags=None):
+            def run(cmd, *, capture_output=True, text=True, check=False):
+                cmd = [str(c) for c in cmd]
+                if cmd[:2] == ["skopeo", "inspect"]:
+                    return subprocess.CompletedProcess(cmd, *inspect)
+                if cmd[:2] == ["skopeo", "list-tags"]:
+                    return subprocess.CompletedProcess(cmd, *list_tags)
+                raise AssertionError(f"unexpected command: {cmd!r}")
+
+            return run
+
+        for label, runner, pattern in (
+            ("baseline absent", runner_for(inspect=(1, "", "manifest unknown")), "baseline manifest not found"),
+            ("inspect outage", runner_for(inspect=(1, "", "received unexpected HTTP status: 503")), "skopeo inspect --config failed"),
+            ("inspect not JSON", runner_for(inspect=(0, "<html>", "")), "not valid JSON"),
+            ("inspect not object", runner_for(inspect=(0, "[]", "")), "not an object"),
+            ("list-tags outage", runner_for(inspect=(0, base_cfg, ""), list_tags=(1, "", "unauthorized")), "list-tags failed"),
+            ("list-tags not JSON", runner_for(inspect=(0, base_cfg, ""), list_tags=(0, "oops", "")), "not JSON"),
+        ):
+            with self.subTest(case=label), self.assertRaisesRegex(self.mod.CandidateError, pattern):
+                self.mod.resolve_candidate(base_ref, runner=runner)
+
+    def test_fails_closed_on_malformed_status_output(self):
+        repo = "ghcr.io/projectbluefin/utah"
+        base_ref = f"{repo}@{BASE_DIGEST}"
+        runner = FakeRunner(
+            tags=["testing-20261206-aaaaaaa"],
+            configs={base_ref: oci_config("2026-12-07T01:00:00Z", "testing-20261207-22ee0fb")},
+            statuses={"aaaaaaa": "\n" + promoted_statuses("utah", PREV_DAY_LATE_DIGEST) + "\nnot json\n"},
+        )
+        with self.assertRaisesRegex(self.mod.CandidateError, "not JSONL"):
+            self.mod.resolve_candidate(base_ref, runner=runner)
+
+    def test_main_returns_1_and_prints_nothing_on_stdout_when_unresolved(self):
+        stderr = io.StringIO()
+        stdout = io.StringIO()
+        with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(stdout):
+            rc = self.mod.main(["ghcr.io/projectbluefin/utah:stable"])
+        self.assertEqual(rc, 1)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("ERROR: base_ref must be", stderr.getvalue())
 
     def test_cli_prints_only_verified_candidate_ref_on_stdout(self):
         repo = "ghcr.io/projectbluefin/utah"
