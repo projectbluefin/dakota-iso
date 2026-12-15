@@ -157,7 +157,7 @@ def qemu_send_passphrase(sock: str, passphrase: str):
 
 
 def qemu_check_serial(serial_log: str) -> str:
-    """Return 'plymouth', 'gdm', 'emergency', or '' if no marker yet.
+    """Return 'plymouth', 'gdm', 'login', 'emergency', or '' if no marker yet.
 
     Checks for systemd unit messages that appear on the serial console when the
     installed system has console=ttyS0 in its kernel cmdline.
@@ -181,6 +181,11 @@ def qemu_check_serial(serial_log: str) -> str:
         return "gnome-initial-setup"
     if "Started gdm.service" in content_flat or "Started GNOME Display Manager" in content_flat:
         return "gdm"
+    # The serial log retains the earlier Plymouth prompt after it is cleared.
+    # A current text login proves the encrypted system reached userspace; the
+    # post-install verifier will make the final installed-boot decision.
+    if re.search(r"(?:^|\s)[\w.-]+\s+login:\s*$", content_flat):
+        return "login"
     # Plymouth passphrase prompt — no ANSI codes, plain text on serial.
     if "Please enter passphrase for disk" in raw:
         return "plymouth"
@@ -259,6 +264,7 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
     had_content = False
     stable_count = 0
     prev_hash = ""
+    serial_prompt_seen = False
 
     while time.time() < deadline:
         # Primary path: detect Plymouth passphrase prompt via serial log.
@@ -266,6 +272,7 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
         # the prompt to serial.  Input still comes from tty0, so sendkey works.
         serial_result = qemu_check_serial(serial_log)
         if serial_result == "plymouth":
+            serial_prompt_seen = True
             print("[luks-unlock] Plymouth passphrase prompt detected via serial", flush=True)
             brightness, md5 = qemu_screendump(monitor_sock, snap)
             try:
@@ -333,12 +340,16 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
     passphrase_hash = prev_hash  # Plymouth hash at time of passphrase send
     screen_changed = False
     gnome_stable_count = 0
+    dark_frame_wait_logged = False
 
     while time.time() < deadline:
         result = qemu_check_serial(serial_log)
         if result == "emergency":
             print("[luks-unlock] RESULT: emergency shell — issue #270 reproduced", flush=True)
             sys.exit(2)
+        if result == "login":
+            print("[luks-unlock] Text login prompt reached — continuing to post-install verification", flush=True)
+            sys.exit(0)
 
         brightness, md5 = qemu_screendump(monitor_sock, snap)
         print(f"[luks-unlock] post-passphrase brightness={brightness:.2f} hash={md5[:8]}",
@@ -379,12 +390,12 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
                 pass
             sys.exit(0)
 
-        # Fallback: no serial console (console=ttyS0 absent).  Use framebuffer
-        # brightness to distinguish GDM (~2.4) from emergency shell (~1.0).
-        # Only trigger once the screen has re-stabilised after the initial
-        # post-passphrase animation.  GDM re-renders continuously (cursor
-        # blink, animations), so we cannot require many consecutive identical
-        # frames — 1 stable poll is sufficient to confirm the screen settled.
+        # A bright, stable frame can confirm the desktop on any boot path. A
+        # dark frame only suggests an emergency shell when the passphrase prompt
+        # was not seen on serial; otherwise the serial log may still contain
+        # Plymouth's old prompt, so wait for a newer boot marker or the deadline.
+        # GDM re-renders continuously (cursor blink, animations), so one stable
+        # poll is enough to confirm that a bright screen settled.
         GNOME_THRESHOLD    = 1.8
         GNOME_STABLE_POLLS = 1   # 1 stable poll is enough; GDM keeps rendering
         if md5 == prev_hash:
@@ -400,18 +411,31 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
                     f" brightness={brightness:.2f})",
                     flush=True,
                 )
-            else:
+                try:
+                    import shutil
+                    shutil.copy2(snap, "/tmp/luks-screenshot-final.ppm")
+                except OSError:
+                    pass
+                sys.exit(0)
+            if not serial_prompt_seen:
                 print(
                     f"[luks-unlock] RESULT: emergency shell suspected"
                     f" (framebuffer stable but dark, brightness={brightness:.2f})",
                     flush=True,
                 )
-            try:
-                import shutil
-                shutil.copy2(snap, "/tmp/luks-screenshot-final.ppm")
-            except OSError:
-                pass
-            sys.exit(0 if brightness > GNOME_THRESHOLD else 2)
+                try:
+                    import shutil
+                    shutil.copy2(snap, "/tmp/luks-screenshot-final.ppm")
+                except OSError:
+                    pass
+                sys.exit(2)
+            if not dark_frame_wait_logged:
+                print(
+                    "[luks-unlock] Dark framebuffer after serial Plymouth prompt;"
+                    " waiting for GDM, login, or emergency marker",
+                    flush=True,
+                )
+                dark_frame_wait_logged = True
 
         prev_hash = md5
         time.sleep(5)

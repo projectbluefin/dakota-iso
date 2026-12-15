@@ -46,6 +46,24 @@ class TestLuksUnlock(unittest.TestCase):
         result = luks_unlock.qemu_check_serial("dummy.log")
         self.assertEqual(result, "gdm")
 
+    @patch("builtins.open", new_callable=mock_open, read_data=(
+        "Started gdm.service - GNOME Display Manager.\n"
+        "Please enter passphrase for disk /dev/vda:\n"
+        "dakota-luks-test login: "
+    ))
+    def test_qemu_check_serial_gdm_precedes_login_prompt(self, mock_file):
+        result = luks_unlock.qemu_check_serial("dummy.log")
+        self.assertEqual(result, "gdm")
+
+    @patch("builtins.open", new_callable=mock_open, read_data=(
+        "Please enter passphrase for disk /dev/vda:\n"
+        "Bluefin\nKernel 7.3.8 on an x86_64 (ttyS0)\n"
+        "dakota-luks-test login: "
+    ))
+    def test_qemu_check_serial_login_overrides_old_plymouth_prompt(self, mock_file):
+        result = luks_unlock.qemu_check_serial("dummy.log")
+        self.assertEqual(result, "login")
+
     @patch("builtins.open", new_callable=mock_open, read_data="\x1b[1;31m  OK  ] Started \x1b[0m\ngdm.service\n- GNOME Display…")
     def test_qemu_check_serial_gdm_with_ansi_escapes(self, mock_file):
         # Check that it strips ANSI escape codes and collapses whitespace
@@ -754,6 +772,18 @@ class TestRunQemu(_RunModeTestBase):
         code = self.run_qemu(["plymouth", "gnome-initial-setup"], [(1.0, "p")])
         self.assertEqual(code, 0)
         self.assertNotIn(30, self.clock.sleeps)
+
+    def test_text_login_after_dark_frame_defers_to_post_install_verifier(self):
+        serial = ["plymouth", "plymouth", "plymouth", "plymouth", "login"]
+        screens = [(1.0, "p"), (0.0, "after"), (0.0, "dark"), (0.0, "dark")]
+        code = self.run_qemu(serial, screens)
+        self.assertEqual(code, 0)
+        luks_unlock.qemu_send_passphrase.assert_called_once_with("/mon.sock", "pw")
+        self.assertNotIn(30, self.clock.sleeps)
+        self.assertEqual(self.clock.sleeps.count(5), 3)
+        self.copy2.assert_called_once_with(
+            "/tmp/luks-unlock-snap.ppm", "/tmp/luks-screenshot-plymouth.ppm"
+        )
 
     def test_emergency_shell_after_passphrase_exits_2(self):
         code = self.run_qemu(["plymouth", "emergency"], [(1.0, "p")])
