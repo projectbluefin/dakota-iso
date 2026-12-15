@@ -434,4 +434,4 @@ when present; the fallback can still make it pass when the installer wrote none.
 
 **Why:** The serial log keeps the earlier Plymouth passphrase prompt, while the framebuffer can be dark at the text login. A dark frame alone cannot distinguish a booted console from an emergency shell.
 
-**Fix:** Keep emergency-mode and started-GDM checks authoritative. If the passphrase prompt was detected on serial, do not infer an emergency shell from a dark frame; wait for a newer serial boot marker or the timeout. Recognize a trailing serial `login:` prompt as boot progress, then let `luks-verify-qemu` make the final installed-boot decision over vsock.
+**Fix:** Keep emergency-mode and graphical-login checks authoritative. If the passphrase prompt was detected on serial, do not infer an emergency shell from a dark frame; wait for a newer serial boot marker or the timeout. A trailing serial `login:` prompt is boot progress only, so keep waiting for GDM or a bright desktop before reporting success. Save a screenshot when the text prompt appears, then let `luks-verify-qemu` make the final installed-boot decision over vsock.

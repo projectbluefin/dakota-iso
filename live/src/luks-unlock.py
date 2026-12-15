@@ -157,7 +157,7 @@ def qemu_send_passphrase(sock: str, passphrase: str):
 
 
 def qemu_check_serial(serial_log: str) -> str:
-    """Return 'plymouth', 'gdm', 'login', 'emergency', or '' if no marker yet.
+    """Return a boot marker or '' if no marker has appeared yet.
 
     Checks for systemd unit messages that appear on the serial console when the
     installed system has console=ttyS0 in its kernel cmdline.
@@ -182,8 +182,7 @@ def qemu_check_serial(serial_log: str) -> str:
     if "Started gdm.service" in content_flat or "Started GNOME Display Manager" in content_flat:
         return "gdm"
     # The serial log retains the earlier Plymouth prompt after it is cleared.
-    # A current text login proves the encrypted system reached userspace; the
-    # post-install verifier will make the final installed-boot decision.
+    # A current text login proves boot progress, but not that GDM started.
     if re.search(r"(?:^|\s)[\w.-]+\s+login:\s*$", content_flat):
         return "login"
     # Plymouth passphrase prompt — no ANSI codes, plain text on serial.
@@ -341,19 +340,30 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
     screen_changed = False
     gnome_stable_count = 0
     dark_frame_wait_logged = False
+    login_logged = False
 
     while time.time() < deadline:
         result = qemu_check_serial(serial_log)
         if result == "emergency":
             print("[luks-unlock] RESULT: emergency shell — issue #270 reproduced", flush=True)
             sys.exit(2)
-        if result == "login":
-            print("[luks-unlock] Text login prompt reached — continuing to post-install verification", flush=True)
-            sys.exit(0)
-
         brightness, md5 = qemu_screendump(monitor_sock, snap)
         print(f"[luks-unlock] post-passphrase brightness={brightness:.2f} hash={md5[:8]}",
               flush=True)
+
+        if result == "login" and not login_logged:
+            print(
+                "[luks-unlock] Text login prompt reached on serial — waiting for GDM or a bright desktop",
+                flush=True,
+            )
+            # Keep the text-console state as CI evidence if the graphical login
+            # never starts. A later successful desktop screenshot replaces it.
+            try:
+                import shutil
+                shutil.copy2(snap, "/tmp/luks-screenshot-final.ppm")
+            except OSError:
+                pass
+            login_logged = True
 
         if md5 != passphrase_hash and not screen_changed:
             screen_changed = True

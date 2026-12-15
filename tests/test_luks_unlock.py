@@ -773,16 +773,28 @@ class TestRunQemu(_RunModeTestBase):
         self.assertEqual(code, 0)
         self.assertNotIn(30, self.clock.sleeps)
 
-    def test_text_login_after_dark_frame_defers_to_post_install_verifier(self):
-        serial = ["plymouth", "plymouth", "plymouth", "plymouth", "login"]
+    def test_text_login_after_dark_frame_waits_for_gdm(self):
+        serial = ["plymouth", "plymouth", "plymouth", "login", "gdm"]
         screens = [(1.0, "p"), (0.0, "after"), (0.0, "dark"), (0.0, "dark")]
         code = self.run_qemu(serial, screens)
         self.assertEqual(code, 0)
         luks_unlock.qemu_send_passphrase.assert_called_once_with("/mon.sock", "pw")
-        self.assertNotIn(30, self.clock.sleeps)
+        self.assertIn(30, self.clock.sleeps, "GDM must be confirmed before success")
         self.assertEqual(self.clock.sleeps.count(5), 3)
-        self.copy2.assert_called_once_with(
+        self.assertEqual(self.copy2.call_count, 3)
+        self.copy2.assert_any_call(
             "/tmp/luks-unlock-snap.ppm", "/tmp/luks-screenshot-plymouth.ppm"
+        )
+        self.copy2.assert_called_with(
+            "/tmp/luks-unlock-snap.ppm", "/tmp/luks-screenshot-final.ppm"
+        )
+
+    def test_text_login_without_gdm_does_not_succeed_and_keeps_screenshot(self):
+        code = self.run_qemu(["plymouth", "login"], [(1.0, "p"), (0.0, "login")])
+        self.assertEqual(code, 2)
+        self.assertNotIn(30, self.clock.sleeps)
+        self.copy2.assert_any_call(
+            "/tmp/luks-unlock-snap.ppm", "/tmp/luks-screenshot-final.ppm"
         )
 
     def test_emergency_shell_after_passphrase_exits_2(self):
