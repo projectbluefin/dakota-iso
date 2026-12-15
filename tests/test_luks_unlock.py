@@ -46,6 +46,24 @@ class TestLuksUnlock(unittest.TestCase):
         result = luks_unlock.qemu_check_serial("dummy.log")
         self.assertEqual(result, "gdm")
 
+    @patch("builtins.open", new_callable=mock_open, read_data=(
+        "Started gdm.service - GNOME Display Manager.\n"
+        "Please enter passphrase for disk /dev/vda:\n"
+        "dakota-luks-test login: "
+    ))
+    def test_qemu_check_serial_gdm_precedes_login_prompt(self, mock_file):
+        result = luks_unlock.qemu_check_serial("dummy.log")
+        self.assertEqual(result, "gdm")
+
+    @patch("builtins.open", new_callable=mock_open, read_data=(
+        "Please enter passphrase for disk /dev/vda:\n"
+        "Bluefin\nKernel 7.3.8 on an x86_64 (ttyS0)\n"
+        "dakota-luks-test login: "
+    ))
+    def test_qemu_check_serial_login_overrides_old_plymouth_prompt(self, mock_file):
+        result = luks_unlock.qemu_check_serial("dummy.log")
+        self.assertEqual(result, "login")
+
     @patch("builtins.open", new_callable=mock_open, read_data="\x1b[1;31m  OK  ] Started \x1b[0m\ngdm.service\n- GNOME Display…")
     def test_qemu_check_serial_gdm_with_ansi_escapes(self, mock_file):
         # Check that it strips ANSI escape codes and collapses whitespace
@@ -754,6 +772,64 @@ class TestRunQemu(_RunModeTestBase):
         code = self.run_qemu(["plymouth", "gnome-initial-setup"], [(1.0, "p")])
         self.assertEqual(code, 0)
         self.assertNotIn(30, self.clock.sleeps)
+
+    def test_text_login_after_dark_frame_waits_for_gdm(self):
+        serial = ["plymouth", "plymouth", "plymouth", "login", "gdm"]
+        screens = [(1.0, "p"), (0.0, "after"), (0.0, "dark"), (0.0, "dark")]
+        code = self.run_qemu(serial, screens)
+        self.assertEqual(code, 0)
+        luks_unlock.qemu_send_passphrase.assert_called_once_with("/mon.sock", "pw")
+        self.assertIn(30, self.clock.sleeps, "GDM must be confirmed before success")
+        self.assertEqual(self.clock.sleeps.count(5), 3)
+        self.assertEqual(self.copy2.call_count, 3)
+        self.copy2.assert_any_call(
+            "/tmp/luks-unlock-snap.ppm", "/tmp/luks-screenshot-plymouth.ppm"
+        )
+        self.copy2.assert_called_with(
+            "/tmp/luks-unlock-snap.ppm", "/tmp/luks-screenshot-final.ppm"
+        )
+
+    def test_text_login_with_animating_bright_greeter_succeeds_without_gdm(self):
+        # The stable leg from run 49626673914 ends at login: with no GDM serial
+        # marker; its bright greeter keeps changing the framebuffer hash.
+        screen_count = 0
+
+        def animated_greeter(*_args):
+            nonlocal screen_count
+            screen_count += 1
+            if screen_count == 1:
+                return 1.0, "plymouth"
+            return 215.0, f"greeter-frame-{screen_count}"
+
+        with (
+            patch.object(
+                luks_unlock,
+                "qemu_check_serial",
+                side_effect=_script("plymouth", "login"),
+            ),
+            patch.object(luks_unlock, "qemu_screendump", side_effect=animated_greeter),
+        ):
+            code = self.exit_code(luks_unlock.run_qemu, "/mon.sock", "pw", "/serial.log")
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            screen_count,
+            2,
+            "the bright login greeter need not repeat a framebuffer hash",
+        )
+        self.assertNotIn(30, self.clock.sleeps)
+        luks_unlock.qemu_send_passphrase.assert_called_once_with("/mon.sock", "pw")
+        self.copy2.assert_called_with(
+            "/tmp/luks-unlock-snap.ppm", "/tmp/luks-screenshot-final.ppm"
+        )
+
+    def test_text_login_without_gdm_does_not_succeed_and_keeps_screenshot(self):
+        code = self.run_qemu(["plymouth", "login"], [(1.0, "p"), (0.0, "login")])
+        self.assertEqual(code, 2)
+        self.assertNotIn(30, self.clock.sleeps)
+        self.copy2.assert_any_call(
+            "/tmp/luks-unlock-snap.ppm", "/tmp/luks-screenshot-final.ppm"
+        )
 
     def test_emergency_shell_after_passphrase_exits_2(self):
         code = self.run_qemu(["plymouth", "emergency"], [(1.0, "p")])

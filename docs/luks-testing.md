@@ -427,3 +427,11 @@ itself (its log says `Injected rd.luks.name into 1 boot entry`). The harness in
 `rd.luks.name=` or `rd.luks.uuid=`, and logs `harness added rd.luks.name` when
 it does. The `luks-uuid` post-boot check measures the installer-written argument
 when present; the fallback can still make it pass when the installer wrote none.
+
+### Serial login prompt is evidence of boot progress (2026-12-15)
+
+**What failed:** The LUKS E2E reported an emergency-shell failure after the passphrase was accepted, even though the installed system reached its `ttyS0` login prompt. The failure happened before the post-install checks ran.
+
+**Why:** The serial log keeps the earlier Plymouth passphrase prompt, while the framebuffer can be dark at the text login. A dark frame alone cannot distinguish a booted console from an emergency shell.
+
+**Fix:** Keep emergency-mode and graphical-login checks authoritative. If the passphrase prompt was detected on serial, do not infer an emergency shell from a dark frame; wait for a newer serial boot marker or the timeout. A trailing serial `login:` prompt is boot progress only. If the GDM serial marker is absent, accept the graphical greeter when the framebuffer is clearly bright (over 100) after that prompt, even if animation changes its hash on every poll. Save a screenshot when the text prompt appears, then let `luks-verify-qemu` make the final installed-boot decision over vsock.
