@@ -400,27 +400,30 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
                 pass
             sys.exit(0)
 
-        # A bright, stable frame can confirm the desktop on any boot path. A
-        # dark frame only suggests an emergency shell when the passphrase prompt
-        # was not seen on serial; otherwise the serial log may still contain
-        # Plymouth's old prompt, so wait for a newer boot marker or the deadline.
-        # GDM re-renders continuously (cursor blink, animations), so one stable
-        # poll is enough to confirm that a bright screen settled.
+        # A bright, stable frame can confirm the desktop on any boot path. Once
+        # serial reaches its text login, a clearly bright frame also confirms
+        # the animated greeter even when its hash changes on every poll.
+        # A dark frame only suggests an emergency shell when the passphrase
+        # prompt was not seen on serial; otherwise wait for stronger evidence.
         GNOME_THRESHOLD    = 1.8
         GNOME_STABLE_POLLS = 1   # 1 stable poll is enough; GDM keeps rendering
+        GREETER_BRIGHTNESS = 100  # well above the observed dark/text-console frames
         if md5 == prev_hash:
             gnome_stable_count += 1
         else:
             gnome_stable_count = 0
 
-        if screen_changed and gnome_stable_count >= GNOME_STABLE_POLLS:
+        greeter_after_login = login_logged and brightness > GREETER_BRIGHTNESS
+        if screen_changed and (
+            gnome_stable_count >= GNOME_STABLE_POLLS or greeter_after_login
+        ):
             if brightness > GNOME_THRESHOLD:
-                print(
-                    f"[luks-unlock] RESULT: boot succeeded"
-                    f" (framebuffer stable {gnome_stable_count} polls,"
-                    f" brightness={brightness:.2f})",
-                    flush=True,
+                evidence = (
+                    f"bright framebuffer after serial login, brightness={brightness:.2f}"
+                    if greeter_after_login
+                    else f"framebuffer stable {gnome_stable_count} polls, brightness={brightness:.2f}"
                 )
+                print(f"[luks-unlock] RESULT: boot succeeded ({evidence})", flush=True)
                 try:
                     import shutil
                     shutil.copy2(snap, "/tmp/luks-screenshot-final.ppm")
@@ -442,7 +445,7 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
             if not dark_frame_wait_logged:
                 print(
                     "[luks-unlock] Dark framebuffer after serial Plymouth prompt;"
-                    " waiting for GDM, login, or emergency marker",
+                    " waiting for GDM, a bright desktop, or emergency marker",
                     flush=True,
                 )
                 dark_frame_wait_logged = True
