@@ -10,7 +10,7 @@ security-sensitive checks.
 This test enforces the fix: every CI workflow that needs Python tools loads
 them from a single `.github/requirements-ci.txt` file, and that file pins each
 package to one exact version. It fails on any future `pip install` that names
-a package directly without an exact `==` version, so drift cannot come back
+a package directly, even with an exact `==` pin, so drift cannot come back
 without a reviewed change.
 """
 import re
@@ -57,9 +57,9 @@ def _uses_requirements_file(args):
 FILE_OPTIONS = {"-r", "--requirement", "-c", "--constraint"}
 
 
-def _unpinned_direct_packages(args):
-    """Directly named packages that are not pinned to one exact version."""
-    unpinned = []
+def _direct_packages(args):
+    """Directly named packages, including exact version pins."""
+    direct = []
     skip_next = False
     for token in args.split():
         if skip_next:
@@ -70,9 +70,8 @@ def _unpinned_direct_packages(args):
             continue
         if token.startswith("-"):
             continue
-        if not PINNED_RE.match(token):
-            unpinned.append(token)
-    return unpinned
+        direct.append(token)
+    return direct
 
 
 class RequirementsFileTest(unittest.TestCase):
@@ -102,13 +101,13 @@ class RequirementsFileTest(unittest.TestCase):
 
 
 class WorkflowPinningTest(unittest.TestCase):
-    def test_no_workflow_names_an_unpinned_package_directly(self):
+    def test_no_workflow_installs_packages_inline(self):
         for wf, args in _workflow_run_lines():
-            unpinned = _unpinned_direct_packages(args)
+            direct = _direct_packages(args)
             self.assertEqual(
-                unpinned,
+                direct,
                 [],
-                f"{wf} installs {unpinned} directly instead of loading "
+                f"{wf} installs {direct} inline instead of loading "
                 ".github/requirements-ci.txt",
             )
 
@@ -118,6 +117,7 @@ class WorkflowPinningTest(unittest.TestCase):
             "smoke-test.yml",
             "test-luks-install.yml",
             "test-plain-install.yml",
+            "graduation-check.yml",
         )
         by_file = {}
         for wf, args in _workflow_run_lines():
@@ -135,16 +135,17 @@ class WorkflowPinningTest(unittest.TestCase):
 class GuardCasesTest(unittest.TestCase):
     def test_extra_package_after_a_requirements_file_is_rejected(self):
         self.assertEqual(
-            _unpinned_direct_packages("-r .github/requirements-ci.txt evilpkg"),
+            _direct_packages("-r .github/requirements-ci.txt evilpkg"),
             ["evilpkg"],
         )
 
     def test_a_requirements_file_alone_is_accepted(self):
-        self.assertEqual(_unpinned_direct_packages("-r .github/requirements-ci.txt"), [])
+        self.assertEqual(_direct_packages("-r .github/requirements-ci.txt"), [])
 
-    def test_pinned_packages_are_accepted(self):
+    def test_pinned_packages_are_rejected(self):
         self.assertEqual(
-            _unpinned_direct_packages("--disable-pip-version-check pyyaml==6.0.3"), []
+            _direct_packages("--disable-pip-version-check pyyaml==6.0.3"),
+            ["pyyaml==6.0.3"],
         )
 
     def test_pip3_install_is_examined(self):
@@ -153,7 +154,7 @@ class GuardCasesTest(unittest.TestCase):
 
     def test_a_second_install_chained_on_the_same_line_is_rejected(self):
         self.assertNotEqual(
-            _unpinned_direct_packages("-r .github/requirements-ci.txt && pip install evilpkg"), []
+            _direct_packages("-r .github/requirements-ci.txt && pip install evilpkg"), []
         )
 
 
