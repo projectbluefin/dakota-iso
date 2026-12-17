@@ -42,16 +42,16 @@ Each variant has exactly three backup slots that rotate on every build.
 
 ### Backup rotation order
 
-Before uploading the new ISO, the workflow moves slots in this exact order:
+Before uploading the new ISO, the workflow copies slots server-side with `rclone copyto` (never `rclone moveto`, so neither `latest` nor any backup slot is deleted during upload or on mid-rotation cancellation) in this exact order:
 
 ```
-backup-2 → backup-3      # free slot 2
-backup-1 → backup-2      # free slot 1
-latest   → backup-1      # preserve current latest
-new ISO  → latest        # publish new build
+backup-2 → backup-3      # preserve slot 2 in slot 3
+backup-1 → backup-2      # preserve slot 1 in slot 2
+latest   → backup-1      # preserve current latest without deleting it
+new ISO  → latest        # atomically overwrite latest with new build
 ```
 
-**Order is critical.** Reversing any step overwrites a source before the copy completes.
+**Order is critical.** Reversing any step overwrites a source before the copy completes. Using `copyto` instead of `moveto` eliminates the 404 window on `latest` while the new ISO uploads and prevents missing backup slots if the job is interrupted (#570).
 
 Slots beyond 3 are pruned by the `Delete backup slots beyond 3` step.
 

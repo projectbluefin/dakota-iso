@@ -30,7 +30,9 @@ jobs:
   build-and-publish:
     name: Build ${{ matrix.variant }} Live ISO
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    # Keep aligned with build-iso.yml: zstd-19 squashfs + E2E + R2 rotation can
+    # exceed 120m on slower hosted runners (#570).
+    timeout-minutes: 180
     permissions:
       contents: read
       packages: read
@@ -400,23 +402,25 @@ jobs:
           LATEST_CHECKSUM="${LATEST_NAME}-CHECKSUM"
           BASE="${{ matrix.iso_name }}"
 
-          # Rotate stable backups before publishing new latest.
+          # Rotate stable backups via server-side copy before publishing new latest.
+          # Use copyto instead of moveto so neither latest nor any backup slot is
+          # deleted during upload or if the job is interrupted mid-rotation (#570).
           FILES="$(rclone lsf R2:testing --files-only || true)"
           exists() { grep -Fxq "$1" <<<"$FILES"; }
-          move_if_exists() {
+          copy_if_exists() {
             local src="$1" dst="$2"
             if exists "${src}"; then
-              rclone moveto --log-level INFO --s3-no-check-bucket \
+              rclone copyto --log-level INFO --s3-no-check-bucket \
                 "R2:testing/${src}" "R2:testing/${dst}"
             fi
           }
 
-          move_if_exists "${BASE}-backup-2.iso" "${BASE}-backup-3.iso"
-          move_if_exists "${BASE}-backup-2.iso-CHECKSUM" "${BASE}-backup-3.iso-CHECKSUM"
-          move_if_exists "${BASE}-backup-1.iso" "${BASE}-backup-2.iso"
-          move_if_exists "${BASE}-backup-1.iso-CHECKSUM" "${BASE}-backup-2.iso-CHECKSUM"
-          move_if_exists "${LATEST_NAME}" "${BASE}-backup-1.iso"
-          move_if_exists "${LATEST_CHECKSUM}" "${BASE}-backup-1.iso-CHECKSUM"
+          copy_if_exists "${BASE}-backup-2.iso" "${BASE}-backup-3.iso"
+          copy_if_exists "${BASE}-backup-2.iso-CHECKSUM" "${BASE}-backup-3.iso-CHECKSUM"
+          copy_if_exists "${BASE}-backup-1.iso" "${BASE}-backup-2.iso"
+          copy_if_exists "${BASE}-backup-1.iso-CHECKSUM" "${BASE}-backup-2.iso-CHECKSUM"
+          copy_if_exists "${LATEST_NAME}" "${BASE}-backup-1.iso"
+          copy_if_exists "${LATEST_CHECKSUM}" "${BASE}-backup-1.iso-CHECKSUM"
 
           # Delete backup slots beyond 3 for this iso_name.
           rclone lsf R2:testing --files-only | grep -E "^${BASE}-backup-[0-9]+\\.iso(-CHECKSUM)?$" | \
