@@ -26,7 +26,9 @@ jobs:
   build-and-publish:
     name: Build Dakota Live ISO (NVIDIA + offline store)
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    # zstd-19 release squashfs + E2E + R2 rotation regularly take 70-105m and
+    # slower hosted runners exceed 120m (runs 46740327554, 49965106225; #570).
+    timeout-minutes: 180
     permissions:
       contents: write
       packages: read
@@ -394,23 +396,25 @@ jobs:
           LATEST_NAME="${{ steps.iso.outputs.latest_name }}"
           LATEST_CHECKSUM="${LATEST_NAME}-CHECKSUM"
 
-          # Rotate stable backups before publishing new latest.
+          # Rotate stable backups via server-side copy before publishing new latest.
+          # Use copyto instead of moveto so neither latest nor any backup slot is
+          # deleted during upload or if the job is interrupted mid-rotation (#570).
           FILES="$(rclone lsf R2:testing --files-only || true)"
           exists() { grep -Fxq "$1" <<<"$FILES"; }
-          move_if_exists() {
+          copy_if_exists() {
             local src="$1" dst="$2"
             if exists "${src}"; then
-              rclone moveto --log-level INFO --s3-no-check-bucket \
+              rclone copyto --log-level INFO --s3-no-check-bucket \
                 "R2:testing/${src}" "R2:testing/${dst}"
             fi
           }
 
-          move_if_exists "dakota-live-backup-2.iso" "dakota-live-backup-3.iso"
-          move_if_exists "dakota-live-backup-2.iso-CHECKSUM" "dakota-live-backup-3.iso-CHECKSUM"
-          move_if_exists "dakota-live-backup-1.iso" "dakota-live-backup-2.iso"
-          move_if_exists "dakota-live-backup-1.iso-CHECKSUM" "dakota-live-backup-2.iso-CHECKSUM"
-          move_if_exists "${LATEST_NAME}" "dakota-live-backup-1.iso"
-          move_if_exists "${LATEST_CHECKSUM}" "dakota-live-backup-1.iso-CHECKSUM"
+          copy_if_exists "dakota-live-backup-2.iso" "dakota-live-backup-3.iso"
+          copy_if_exists "dakota-live-backup-2.iso-CHECKSUM" "dakota-live-backup-3.iso-CHECKSUM"
+          copy_if_exists "dakota-live-backup-1.iso" "dakota-live-backup-2.iso"
+          copy_if_exists "dakota-live-backup-1.iso-CHECKSUM" "dakota-live-backup-2.iso-CHECKSUM"
+          copy_if_exists "${LATEST_NAME}" "dakota-live-backup-1.iso"
+          copy_if_exists "${LATEST_CHECKSUM}" "dakota-live-backup-1.iso-CHECKSUM"
 
           # Delete backup slots beyond 3 if stale objects exist from older layouts.
           rclone lsf R2:testing --files-only | grep -E '^dakota-live-backup-[0-9]+\\.iso(-CHECKSUM)?$' | \

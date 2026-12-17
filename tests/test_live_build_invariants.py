@@ -1114,6 +1114,166 @@ class TestReleaseSafetyInvariants(unittest.TestCase):
             "build-iso-utah.yml must explicitly prune backup slots older than 3.",
         )
 
+    def test_publish_workflows_have_timeout_headroom_for_zstd19_and_e2e(self):
+        """Publish jobs need timeout headroom above E2E budgets for zstd-19 + R2 (#570)."""
+        import yaml
+
+        for workflow in (BUILD_ISO_WORKFLOW, BUILD_ISO_UTAH_WORKFLOW):
+            data = yaml.safe_load(workflow.read_text())
+            job = data["jobs"]["build-and-publish"]
+            job_timeout = int(job["timeout-minutes"])
+            step_timeout_sum = sum(
+                int(step["timeout-minutes"])
+                for step in job["steps"]
+                if "timeout-minutes" in step
+            )
+            self.assertGreaterEqual(
+                job_timeout,
+                180,
+                f"{workflow.name} timeout-minutes ({job_timeout}) must be at least 180 "
+                "for zstd-19 squashfs + E2E + R2 rotation on slower runners (#570).",
+            )
+            self.assertGreaterEqual(
+                job_timeout,
+                step_timeout_sum + 60,
+                f"{workflow.name} timeout-minutes ({job_timeout}) leaves less than 60m "
+                f"beyond step timeouts ({step_timeout_sum}m) for build + R2 upload.",
+            )
+
+    def test_publish_workflows_rotate_r2_backups_with_copyto_not_moveto(self):
+        """Backup rotation must use copyto (never moveto) so latest/backups never 404 (#570)."""
+        import os
+        import tempfile
+        import yaml
+
+        cases = (
+            (
+                BUILD_ISO_WORKFLOW,
+                "dakota-live",
+                {
+                    "${{ steps.iso.outputs.path }}": "output/dakota-live.iso",
+                    "${{ steps.iso.outputs.latest_name }}": "dakota-live-latest.iso",
+                    "${{ steps.checksum.outputs.latest_path }}": "output/dakota-live-latest.iso-CHECKSUM",
+                },
+            ),
+            (
+                BUILD_ISO_UTAH_WORKFLOW,
+                "utah-live",
+                {
+                    "${{ steps.iso.outputs.path }}": "output/utah-live.iso",
+                    "${{ steps.iso.outputs.latest_name }}": "utah-live-latest.iso",
+                    "${{ steps.checksum.outputs.latest_path }}": "output/utah-live-latest.iso-CHECKSUM",
+                    "${{ matrix.iso_name }}": "utah-live",
+                },
+            ),
+        )
+
+        for workflow, base, substitutions in cases:
+            data = yaml.safe_load(workflow.read_text())
+            upload_step = next(
+                s for s in data["jobs"]["build-and-publish"]["steps"]
+                if s.get("name") == "Upload ISO to Cloudflare R2"
+            )
+            script = upload_step["run"]
+            self.assertNotIn(
+                "rclone moveto",
+                script,
+                f"{workflow.name} must not use rclone moveto for backup rotation; "
+                "deleting latest or backup slots before overwrite causes 404s (#570).",
+            )
+            for placeholder, value in substitutions.items():
+                script = script.replace(placeholder, value)
+
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                fake_bin = tmp / "bin"
+                fake_bin.mkdir()
+                rclone_log = tmp / "rclone.log"
+                bucket_files = "\n".join([
+                    f"{base}-latest.iso",
+                    f"{base}-latest.iso-CHECKSUM",
+                    f"{base}-backup-1.iso",
+                    f"{base}-backup-1.iso-CHECKSUM",
+                    f"{base}-backup-2.iso",
+                    f"{base}-backup-2.iso-CHECKSUM",
+                    f"{base}-backup-3.iso",
+                    f"{base}-backup-3.iso-CHECKSUM",
+                ])
+
+                sudo_stub = fake_bin / "sudo"
+                sudo_stub.write_text("#!/bin/sh\nexit 0\n")
+                sudo_stub.chmod(0o755)
+
+                rclone_stub = fake_bin / "rclone"
+                rclone_stub.write_text(
+                    "#!/bin/sh\n"
+                    'if [ "$1" = "lsf" ]; then\n'
+                    '  printf "%s\\n" "$FAKE_BUCKET_FILES"\n'
+                    "  exit 0\n"
+                    "fi\n"
+                    'echo "$*" >> "$RCLONE_LOG"\n'
+                )
+                rclone_stub.chmod(0o755)
+
+                env = os.environ.copy()
+                env["PATH"] = f"{fake_bin}:{env.get('PATH', '/usr/bin:/bin')}"
+                env["FAKE_BUCKET_FILES"] = bucket_files
+                env["RCLONE_LOG"] = str(rclone_log)
+
+                res = subprocess.run(
+                    ["bash", "-e", "-c", script],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    timeout=30,
+                )
+                self.assertEqual(
+                    res.returncode,
+                    0,
+                    f"{workflow.name} upload script failed against stub rclone:\n{res.stderr}",
+                )
+
+                calls = rclone_log.read_text().splitlines()
+                self.assertFalse(
+                    any(c.startswith("moveto ") for c in calls),
+                    f"{workflow.name} must never invoke rclone moveto: {calls}",
+                )
+                self.assertFalse(
+                    any(
+                        c.startswith("deletefile ")
+                        and any(
+                            slot in c
+                            for slot in (
+                                f"{base}-latest.iso",
+                                f"{base}-backup-1.iso",
+                                f"{base}-backup-2.iso",
+                                f"{base}-backup-3.iso",
+                            )
+                        )
+                        for c in calls
+                    ),
+                    f"{workflow.name} must not delete latest or backup slots 1-3: {calls}",
+                )
+
+                expected_rotation = [
+                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-2.iso R2:testing/{base}-backup-3.iso",
+                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-2.iso-CHECKSUM R2:testing/{base}-backup-3.iso-CHECKSUM",
+                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-1.iso R2:testing/{base}-backup-2.iso",
+                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-1.iso-CHECKSUM R2:testing/{base}-backup-2.iso-CHECKSUM",
+                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-latest.iso R2:testing/{base}-backup-1.iso",
+                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-latest.iso-CHECKSUM R2:testing/{base}-backup-1.iso-CHECKSUM",
+                ]
+                self.assertEqual(
+                    calls[: len(expected_rotation)],
+                    expected_rotation,
+                    f"{workflow.name} rotation sequence mismatch: {calls}",
+                )
+                self.assertEqual(
+                    calls[len(expected_rotation)],
+                    f"copyto --log-level INFO --s3-no-check-bucket output/{base}.iso R2:testing/{base}-latest.iso",
+                    f"{workflow.name} must publish the new ISO to latest after rotation: {calls}",
+                )
+
     def test_readme_download_table_has_last_three_builds_links(self):
         """README top download table must expose latest + last 3 dakota backups."""
         content = README.read_text()
