@@ -191,11 +191,14 @@ jobs:
         run: |
           set -euo pipefail
           cd "$WORK"
+          # Rotate backups via server-side copy before publishing new latest.
+          # Use copyto instead of moveto so neither latest nor any backup slot is
+          # deleted during upload or if the job is interrupted mid-rotation (#572).
           FILES="$(rclone lsf R2:testing --files-only || true)"
           exists() { grep -Fxq "$1" <<<"$FILES"; }
-          move_if_exists() {
+          copy_if_exists() {
             if exists "$1"; then
-              rclone moveto --log-level INFO --s3-no-check-bucket "R2:testing/$1" "R2:testing/$2"
+              rclone copyto --log-level INFO --s3-no-check-bucket "R2:testing/$1" "R2:testing/$2"
             fi
           }
           # publish NAME EXT: rotate NAME's three backups ($BASE-backup-N.EXT,
@@ -205,11 +208,11 @@ jobs:
             local latest="$1" ext="$2" n suffix
             for n in 2 1; do
               for suffix in "" -CHECKSUM -CHECKSUM.sigstore.json; do
-                move_if_exists "$BASE-backup-$n.$ext$suffix" "$BASE-backup-$((n + 1)).$ext$suffix"
+                copy_if_exists "$BASE-backup-$n.$ext$suffix" "$BASE-backup-$((n + 1)).$ext$suffix"
               done
             done
             for suffix in "" -CHECKSUM -CHECKSUM.sigstore.json; do
-              move_if_exists "$latest$suffix" "$BASE-backup-1.$ext$suffix"
+              copy_if_exists "$latest$suffix" "$BASE-backup-1.$ext$suffix"
             done
             for suffix in "" -CHECKSUM -CHECKSUM.sigstore.json; do
               rclone copyto --log-level INFO --s3-no-check-bucket "$latest$suffix" "R2:testing/$latest$suffix"

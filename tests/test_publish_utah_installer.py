@@ -59,7 +59,8 @@ class PublishUtahInstallerTests(unittest.TestCase):
         self.assertIn("xz-utils", steps["Prepare host (podman storage and work dir on /mnt)"])
         upload = steps["Upload to Cloudflare R2"]
         self.assertIn('"$BASE-backup-$n.$ext$suffix" "$BASE-backup-$((n + 1)).$ext$suffix"', upload)
-        self.assertIn('move_if_exists "$latest$suffix" "$BASE-backup-1.$ext$suffix"', upload)
+        self.assertIn('copy_if_exists "$latest$suffix" "$BASE-backup-1.$ext$suffix"', upload)
+        self.assertNotIn("rclone moveto", upload)
         self.assertIn('publish "$LATEST_NAME" raw.xz', upload)
         self.assertNotIn(".zst", (WORKFLOWS / "publish-utah-installer.yml").read_text())
 
@@ -148,8 +149,8 @@ class PublishHybridIsoTests(unittest.TestCase):
     def test_with_iso_off_the_raw_xz_upload_is_unchanged(self):
         calls, summary = self.upload("false", ["utah-installer-latest.raw.xz", "utah-installer-backup-1.raw.xz"])
         self.assertEqual(calls, [
-            "moveto R2:testing/utah-installer-backup-1.raw.xz R2:testing/utah-installer-backup-2.raw.xz",
-            "moveto R2:testing/utah-installer-latest.raw.xz R2:testing/utah-installer-backup-1.raw.xz",
+            "copyto R2:testing/utah-installer-backup-1.raw.xz R2:testing/utah-installer-backup-2.raw.xz",
+            "copyto R2:testing/utah-installer-latest.raw.xz R2:testing/utah-installer-backup-1.raw.xz",
             *(f"copyto utah-installer-latest.raw.xz{s} R2:testing/utah-installer-latest.raw.xz{s}" for s in SUFFIXES),
         ])
         self.assertNotIn(".iso", summary)
@@ -160,11 +161,11 @@ class PublishHybridIsoTests(unittest.TestCase):
         calls, summary = self.upload("true", existing)
         iso_calls = [c for c in calls if ".iso" in c]
         self.assertEqual(iso_calls, [
-            *(f"moveto R2:testing/utah-installer-backup-2.iso{s} R2:testing/utah-installer-backup-3.iso{s}"
+            *(f"copyto R2:testing/utah-installer-backup-2.iso{s} R2:testing/utah-installer-backup-3.iso{s}"
               for s in SUFFIXES),
-            *(f"moveto R2:testing/utah-installer-backup-1.iso{s} R2:testing/utah-installer-backup-2.iso{s}"
+            *(f"copyto R2:testing/utah-installer-backup-1.iso{s} R2:testing/utah-installer-backup-2.iso{s}"
               for s in SUFFIXES),
-            *(f"moveto R2:testing/utah-installer-latest.iso{s} R2:testing/utah-installer-backup-1.iso{s}"
+            *(f"copyto R2:testing/utah-installer-latest.iso{s} R2:testing/utah-installer-backup-1.iso{s}"
               for s in SUFFIXES),
             *(f"copyto utah-installer-latest.iso{s} R2:testing/utah-installer-latest.iso{s}" for s in SUFFIXES),
         ])
@@ -172,6 +173,41 @@ class PublishHybridIsoTests(unittest.TestCase):
         for name in ("utah-installer-latest.raw.xz", "utah-installer-latest.iso"):
             for s in SUFFIXES:
                 self.assertIn(f"- [{name}{s}](https://projectbluefin.dev/{name}{s})", summary)
+
+    def test_backup_rotation_uses_copyto_never_moveto_or_delete(self):
+        """Rotation must copyto (never moveto/delete) so latest and backups never 404 (#572)."""
+        step = self.step("Upload to Cloudflare R2")
+        self.assertNotIn("rclone moveto", step["run"])
+        existing = [
+            f"utah-installer-{slot}.{ext}{s}"
+            for ext in ("raw.xz", "iso")
+            for slot in ("latest", "backup-1", "backup-2", "backup-3")
+            for s in SUFFIXES
+        ]
+        calls, _ = self.upload("true", existing)
+        self.assertFalse(
+            any(c.startswith(("moveto ", "deletefile ", "delete ")) for c in calls),
+            f"publish-utah-installer.yml must never delete or moveto slots during rotation: {calls}",
+        )
+        expected = []
+        for ext in ("raw.xz", "iso"):
+            expected.extend(
+                f"copyto R2:testing/utah-installer-backup-2.{ext}{s} R2:testing/utah-installer-backup-3.{ext}{s}"
+                for s in SUFFIXES
+            )
+            expected.extend(
+                f"copyto R2:testing/utah-installer-backup-1.{ext}{s} R2:testing/utah-installer-backup-2.{ext}{s}"
+                for s in SUFFIXES
+            )
+            expected.extend(
+                f"copyto R2:testing/utah-installer-latest.{ext}{s} R2:testing/utah-installer-backup-1.{ext}{s}"
+                for s in SUFFIXES
+            )
+            expected.extend(
+                f"copyto utah-installer-latest.{ext}{s} R2:testing/utah-installer-latest.{ext}{s}"
+                for s in SUFFIXES
+            )
+        self.assertEqual(calls, expected)
 
 
 class HybridIsoE2ELegTests(unittest.TestCase):

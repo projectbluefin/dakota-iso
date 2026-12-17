@@ -265,6 +265,10 @@ Objects published per build:
 - `dakota-live-latest.iso` + `-CHECKSUM` + `-CHECKSUM.sigstore.json` + `-CHECKSUM.sig` + `-CHECKSUM.pem` (always overwritten; the `.sigstore.json` bundle is the primary artifact, `.sig`/`.pem` kept alongside for now)
 - `dakota-live-backup-{1,2,3}.iso` + `-CHECKSUM` (rotated; slots beyond 3 are pruned; the
   rotation moves only the ISO and checksum, so backup checksums carry no signature)
+- `utah-installer-latest.{raw.xz,iso}` + `-CHECKSUM` + `-CHECKSUM.sigstore.json` and
+  `utah-installer-backup-{1,2,3}.{raw.xz,iso}` + `-CHECKSUM` + `-CHECKSUM.sigstore.json`
+  (`publish-utah-installer.yml`; rotated via server-side `rclone copyto`, never `rclone moveto`,
+  so neither `latest` nor any backup slot returns 404 during upload or mid-rotation interruption; #572)
 
 All are updated only after ENOSPC gate, full install, installed-boot verification,
 and production ISO smoke boot all pass.
