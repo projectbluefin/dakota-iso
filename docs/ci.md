@@ -270,8 +270,14 @@ Objects published per build:
   (`publish-utah-installer.yml`; rotated via server-side `rclone copyto`, never `rclone moveto`,
   so neither `latest` nor any backup slot returns 404 during upload or mid-rotation interruption; #572)
 
-All are updated only after ENOSPC gate, full install, installed-boot verification,
-and production ISO smoke boot all pass.
+The Dakota live ISO and its backups are updated only after the ENOSPC gate, full
+install, installed-boot verification, and production ISO smoke boot all pass.
+Utah installer files are published only after the Utah end-to-end installer test
+passes on the resolved image digest. The test boots the raw medium, completes a GUI
+install, unlocks the encrypted system and reaches the desktop, then verifies a
+bootc switch and rollback.
+When the optional hybrid ISO is published, the test also boots it as a CD-ROM and
+USB disk.
 
 ### Verifying a downloaded ISO
 
