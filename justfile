@@ -952,8 +952,23 @@ luks-boot-qemu-live target:
     # rather than fixing a stall.
     for i in $(seq 1 150); do
         if grep -qE "DAKOTA_LIVE_READY|debug-ssh-banner" "{{luks-qemu-serial-live}}" 2>/dev/null; then
-            echo "Live environment ready (serial marker seen)"
-            break
+            # The serial marker fires when systemd declares the target reached,
+            # but sshd finishes host-key generation after that and temporarily
+            # resets connections (kex_exchange_identification: read: Connection
+            # reset by peer).  Poll until SSH accepts, then add a small settling
+            # sleep before handing control to luks-install-qemu.
+            echo "Serial marker seen — polling SSH (sshd lags systemd-ready by ~10-20 s on KVM)..."
+            for j in $(seq 1 30); do
+                if sshpass -p live ssh $SSH_OPTS liveuser@127.0.0.1 -p {{luks-qemu-ssh-port}} true 2>/dev/null; then
+                    echo "Live environment ready (serial marker + SSH confirmed)."
+                    sleep 3
+                    break 2
+                fi
+                sleep 3
+            done
+            echo "ERROR: serial marker seen but SSH not ready after 90 s" >&2
+            cat "{{luks-qemu-serial-live}}" >&2
+            exit 1
         fi
         if sshpass -p live ssh $SSH_OPTS liveuser@127.0.0.1 -p {{luks-qemu-ssh-port}} true 2>/dev/null; then
             echo "Live environment ready (SSH connected)"
