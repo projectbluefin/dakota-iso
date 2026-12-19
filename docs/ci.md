@@ -276,8 +276,9 @@ Utah installer files are published only after the Utah end-to-end installer test
 passes on the resolved image digest. The test boots the raw medium, completes a GUI
 install, unlocks the encrypted system and reaches the desktop, then verifies a
 bootc switch and rollback.
-When the optional hybrid ISO is published, the test also boots it as a CD-ROM and
-USB disk.
+When the optional hybrid ISO is published, the test also boots a hybrid ISO built
+from the same digest as a CD-ROM and as a USB disk. The published files are rebuilt
+from that digest without test credentials after the test passes.
 
 ### Verifying a downloaded ISO
 
