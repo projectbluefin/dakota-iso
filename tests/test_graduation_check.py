@@ -8,11 +8,13 @@ TAP lines from the last 20 scheduled E2E runs) is covered by the same
 evaluate() logic through the offline fixture.
 """
 import importlib.util
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -184,6 +186,98 @@ class TestLiveGhCalls(unittest.TestCase):
         state_idx = cmd.index("--state")
         self.assertEqual(cmd[state_idx + 1], "open")
         self.assertNotIn("all", cmd)
+
+
+class TestLiveHistory(unittest.TestCase):
+    """gather() turns real run logs into the history evaluate() judges. The
+    offline fixture bypasses it, so feed it log archives shaped like the ones
+    GitHub returns: one top-level text file per job."""
+
+    CHECK = "uefi-bootcurrent"
+
+    @staticmethod
+    def _archive(*job_logs):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            for i, text in enumerate(job_logs, 1):
+                zf.writestr(f"{i}_Plain E2E dakota.txt", text)
+        return buf.getvalue()
+
+    def _line(self, status):
+        return f"2026-12-22T04:45:46.6480220Z {status} - {self.CHECK}\n"
+
+    def _stub_logs(self, logs, returncode=0):
+        def fake_run(cmd, *a, **k):
+            run_id = int(cmd[2].split("/")[-2])
+            return subprocess.CompletedProcess(
+                cmd, returncode, stdout=logs[run_id], stderr=b""
+            )
+
+        orig = subprocess.run
+        subprocess.run = fake_run
+        self.addCleanup(setattr, subprocess, "run", orig)
+
+    def _gather(self, runs):
+        return mod.gather([self.CHECK], runs, "o/r")[self.CHECK]
+
+    def test_failure_in_any_job_fails_the_run(self):
+        # The stable and dev legs are separate files in one archive.
+        self._stub_logs({
+            1: self._archive(self._line("ok"), self._line("not ok")),
+            2: self._archive(self._line("not ok"), self._line("ok")),
+        })
+        history = self._gather([
+            {"databaseId": 1, "createdAt": "2026-12-01T04:00:00Z"},
+            {"databaseId": 2, "createdAt": "2026-12-08T04:00:00Z"},
+        ])
+        self.assertEqual([s for _, s in history], ["not ok", "not ok"])
+
+    def test_history_is_chronological_across_workflows(self):
+        # list_runs() returns each workflow newest first, one after the other.
+        # The newest run failed, so the passing streak must be zero.
+        self._stub_logs({
+            1: self._archive(self._line("not ok")),
+            2: self._archive(self._line("ok")),
+            3: self._archive(self._line("ok")),
+            4: self._archive(self._line("ok")),
+        })
+        history = self._gather([
+            {"databaseId": 1, "createdAt": "2026-12-22T04:00:00Z"},
+            {"databaseId": 2, "createdAt": "2026-12-15T04:00:00Z"},
+            {"databaseId": 3, "createdAt": "2026-12-21T04:00:00Z"},
+            {"databaseId": 4, "createdAt": "2026-12-14T04:00:00Z"},
+        ])
+        self.assertEqual([s for _, s in history], ["ok", "ok", "ok", "not ok"])
+        bar = mod.Bar(maximum_failure_rate=0.5)
+        self.assertFalse(mod.evaluate([s for _, s in history], bar)[0])
+
+    def test_unreadable_archive_is_not_counted_as_a_result(self):
+        self._stub_logs({
+            1: b"not a zip archive",
+            2: self._archive(self._line("ok")),
+        })
+        history = self._gather([
+            {"databaseId": 1, "createdAt": "2026-12-01T04:00:00Z"},
+            {"databaseId": 2, "createdAt": "2026-12-08T04:00:00Z"},
+        ])
+        self.assertEqual(history, [("2026-12-08T04:00:00Z", "ok")])
+
+    def test_failed_log_download_is_not_counted_as_a_result(self):
+        self._stub_logs({1: self._archive(self._line("ok"))}, returncode=1)
+        self.assertEqual(
+            self._gather([{"databaseId": 1, "createdAt": "2026-12-01T04:00:00Z"}]),
+            [],
+        )
+
+    def test_failed_run_listing_stops_the_report(self):
+        def fake_run(cmd, *a, **k):
+            return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"HTTP 502")
+
+        orig = subprocess.run
+        subprocess.run = fake_run
+        self.addCleanup(setattr, subprocess, "run", orig)
+        with self.assertRaisesRegex(RuntimeError, "HTTP 502"):
+            mod.list_runs("o/r")
 
 
 class TestIssueDedupe(unittest.TestCase):
