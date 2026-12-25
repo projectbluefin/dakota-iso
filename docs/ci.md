@@ -146,15 +146,19 @@ not supersede push runs; a cancellation without a newer push still alerts
 unless it had no jobs. API lookup failures fail the alert job rather than
 silently suppressing an alert.
 
-### Scheduled success closes alerts (2026-12-24)
+### Which successful runs close alerts (2026-12-25)
 
-A successful push run closes the alert only when its commit is still the tip of
-`main`, because a newer push gets its own run. A scheduled run gets no
-replacement when `main` moves, so its success closes the alert regardless.
-Applying the tip check to schedules left alerts open after a build recovered
-(#606). Trade-off: for a workflow that runs on both push and schedule, a long
-scheduled success can close an alert raised by a newer push failure; the next
-failing run reopens it.
+A successful push run closes the alert unless a newer push run of the same
+workflow exists; that newer run then decides. Do not compare the run's commit
+with the tip of `main` instead: the E2E workflows ignore docs-only pushes, so
+`main` can move without a newer run, and the alert stayed open after the tests
+recovered (#608). The lookup is the one cancelled pushes use, above.
+
+A scheduled run gets no replacement when `main` moves, so its success closes
+the alert regardless (#606). Trade-off: for a workflow that runs on both push
+and schedule, push and scheduled runs are not ordered against each other, so a
+long success of one kind can close an alert raised by a newer failure of the
+other; the next failing run reopens it.
 
 ### Infra re-run (2026-11-22)
 
