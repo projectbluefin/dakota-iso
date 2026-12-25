@@ -146,6 +146,16 @@ not supersede push runs; a cancellation without a newer push still alerts
 unless it had no jobs. API lookup failures fail the alert job rather than
 silently suppressing an alert.
 
+### Scheduled success closes alerts (2026-12-24)
+
+A successful push run closes the alert only when its commit is still the tip of
+`main`, because a newer push gets its own run. A scheduled run gets no
+replacement when `main` moves, so its success closes the alert regardless.
+Applying the tip check to schedules left alerts open after a build recovered
+(#606). Trade-off: for a workflow that runs on both push and schedule, a long
+scheduled success can close an alert raised by a newer push failure; the next
+failing run reopens it.
+
 ### Infra re-run (2026-11-22)
 
 A GHCR 5xx during an image pull, a Sigstore outage during `cosign verify` or
