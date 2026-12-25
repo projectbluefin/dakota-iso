@@ -40,8 +40,11 @@ jobs:
       # Through env, never inline: the run name is data, not code.
       WORKFLOW: ${{ github.event.workflow_run.name }}
     steps:
-      - name: Check whether a newer push superseded the cancellation
-        if: github.event.workflow_run.conclusion == 'cancelled' && github.event.workflow_run.event == 'push'
+      - name: Check whether a newer push run superseded this one
+        if: >-
+          github.event.workflow_run.event == 'push' &&
+          (github.event.workflow_run.conclusion == 'cancelled' ||
+           github.event.workflow_run.conclusion == 'success')
         id: superseded
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -173,15 +176,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EXISTING: ${{ steps.find.outputs.issue_number }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          SUPERSEDED: ${{ steps.superseded.outputs.found }}
         run: |
           set -euo pipefail
-          # An older successful push run must not close an alert for a newer main HEAD.
-          # A scheduled run gets no replacement when main moves, so the check does not apply.
-          head_sha=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
-          if [[ "${RUN_EVENT}" == "push" && "${RUN_SHA}" != "${head_sha}" ]]; then
-            echo "Green run is for ${RUN_SHA}, but main HEAD is ${head_sha}; leaving alert as-is."
+          # A newer push run of this workflow decides the alert itself. Comparing
+          # with main HEAD is not enough: a docs-only push moves main without
+          # starting the E2E workflows, so no newer run would close the alert.
+          # The lookup is skipped for scheduled runs, which nothing replaces.
+          if [[ "${SUPERSEDED}" == "true" ]]; then
+            echo "A newer push run exists; leaving alert as-is."
             exit 0
           fi
           state=$(gh issue view "${EXISTING}" --repo "${{ github.repository }}" --json state --jq .state)
