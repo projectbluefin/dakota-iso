@@ -417,9 +417,9 @@ jobs:
           copy_if_exists "${LATEST_CHECKSUM}" "dakota-live-backup-1.iso-CHECKSUM"
 
           # Delete backup slots beyond 3 if stale objects exist from older layouts.
-          rclone lsf R2:testing --files-only | grep -E '^dakota-live-backup-[0-9]+\\.iso(-CHECKSUM)?$' | \
+          rclone lsf R2:testing --files-only | grep -E '^dakota-live-backup-[0-9]+\.iso(-CHECKSUM)?$' | \
           while read -r f; do
-            n="$(sed -E 's/^dakota-live-backup-([0-9]+).*/\\1/' <<<"${f}")"
+            n="$(sed -E 's/^dakota-live-backup-([0-9]+).*/\1/' <<<"${f}")"
             if [[ "${n}" -gt 3 ]]; then
               rclone deletefile --log-level INFO --s3-no-check-bucket "R2:testing/${f}"
             fi

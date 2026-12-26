@@ -1198,6 +1198,9 @@ class TestReleaseSafetyInvariants(unittest.TestCase):
                     f"{base}-backup-2.iso-CHECKSUM",
                     f"{base}-backup-3.iso",
                     f"{base}-backup-3.iso-CHECKSUM",
+                    f"{base}-backup-4.iso",
+                    f"{base}-backup-12.iso-CHECKSUM",
+                    f"{base}-alpha5.iso",
                 ])
 
                 sudo_stub = fake_bin / "sudo"
@@ -1268,8 +1271,18 @@ class TestReleaseSafetyInvariants(unittest.TestCase):
                     expected_rotation,
                     f"{workflow.name} rotation sequence mismatch: {calls}",
                 )
+                # Slots beyond 3 are pruned; named releases are never touched.
+                expected_prune = [
+                    f"deletefile --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-4.iso",
+                    f"deletefile --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-12.iso-CHECKSUM",
+                ]
                 self.assertEqual(
-                    calls[len(expected_rotation)],
+                    [c for c in calls if c.startswith("deletefile ")],
+                    expected_prune,
+                    f"{workflow.name} must prune exactly the backup slots beyond 3: {calls}",
+                )
+                self.assertEqual(
+                    calls[len(expected_rotation) + len(expected_prune)],
                     f"copyto --log-level INFO --s3-no-check-bucket output/{base}.iso R2:testing/{base}-latest.iso",
                     f"{workflow.name} must publish the new ISO to latest after rotation: {calls}",
                 )
