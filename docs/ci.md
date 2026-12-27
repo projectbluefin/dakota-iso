@@ -277,8 +277,8 @@ new ISO  → latest
 
 Objects published per build:
 - `dakota-live-latest.iso` + `-CHECKSUM` + `-CHECKSUM.sigstore.json` + `-CHECKSUM.sig` + `-CHECKSUM.pem` (always overwritten; the `.sigstore.json` bundle is the primary artifact, `.sig`/`.pem` kept alongside for now)
-- `dakota-live-backup-{1,2,3}.iso` + `-CHECKSUM` (rotated; slots beyond 3 are pruned; the
-  rotation moves only the ISO and checksum, so backup checksums carry no signature)
+- `dakota-live-backup-{1,2,3}.iso` + `-CHECKSUM` + `-CHECKSUM.sigstore.json` + `-CHECKSUM.sig` +
+  `-CHECKSUM.pem` (rotated unchanged from `latest`; slots beyond 3 are pruned)
 - `utah-installer-latest.{raw.xz,iso}` + `-CHECKSUM` + `-CHECKSUM.sigstore.json` and
   `utah-installer-backup-{1,2,3}.{raw.xz,iso}` + `-CHECKSUM` + `-CHECKSUM.sigstore.json`
   (`publish-utah-installer.yml`; rotated via server-side `rclone copyto`, never `rclone moveto`,
@@ -348,8 +348,11 @@ echo "$(awk '{print $1}' "$NAME-CHECKSUM")  $NAME" | sha256sum -c
 
 The `$NAME-SHA256SUMS` file published next to a named release carries the same hash
 with the promoted filename for convenience, but it is unsigned; only trust it after
-checking its hash matches the verified `-CHECKSUM`. Backup slots lose the signature in
-rotation and cannot be verified this way.
+checking its hash matches the verified `-CHECKSUM`.
+
+Dakota backup slots (`dakota-live-backup-1.iso` etc.) keep the signature files of the build
+they hold, so they are verified the same way as a named release. The `utah-live-backup-*`
+slots carry no signature.
 
 ### README table auto-refresh
 

@@ -1155,6 +1155,8 @@ class TestReleaseSafetyInvariants(unittest.TestCase):
                     "${{ steps.iso.outputs.latest_name }}": "dakota-live-latest.iso",
                     "${{ steps.checksum.outputs.latest_path }}": "output/dakota-live-latest.iso-CHECKSUM",
                 },
+                # A backup without its signature files cannot be verified.
+                ("", "-CHECKSUM", "-CHECKSUM.sigstore.json", "-CHECKSUM.sig", "-CHECKSUM.pem"),
             ),
             (
                 BUILD_ISO_UTAH_WORKFLOW,
@@ -1165,10 +1167,11 @@ class TestReleaseSafetyInvariants(unittest.TestCase):
                     "${{ steps.checksum.outputs.latest_path }}": "output/utah-live-latest.iso-CHECKSUM",
                     "${{ matrix.iso_name }}": "utah-live",
                 },
+                ("", "-CHECKSUM"),
             ),
         )
 
-        for workflow, base, substitutions in cases:
+        for workflow, base, substitutions, suffixes in cases:
             data = yaml.safe_load(workflow.read_text())
             upload_step = next(
                 s for s in data["jobs"]["build-and-publish"]["steps"]
@@ -1189,17 +1192,17 @@ class TestReleaseSafetyInvariants(unittest.TestCase):
                 fake_bin = tmp / "bin"
                 fake_bin.mkdir()
                 rclone_log = tmp / "rclone.log"
-                bucket_files = "\n".join([
-                    f"{base}-latest.iso",
-                    f"{base}-latest.iso-CHECKSUM",
-                    f"{base}-backup-1.iso",
-                    f"{base}-backup-1.iso-CHECKSUM",
-                    f"{base}-backup-2.iso",
-                    f"{base}-backup-2.iso-CHECKSUM",
-                    f"{base}-backup-3.iso",
-                    f"{base}-backup-3.iso-CHECKSUM",
+                stale_files = [
                     f"{base}-backup-4.iso",
-                    f"{base}-backup-12.iso-CHECKSUM",
+                    *(f"{base}-backup-12.iso{s}" for s in suffixes if s),
+                ]
+                bucket_files = "\n".join([
+                    *(
+                        f"{base}-{slot}.iso{s}"
+                        for slot in ("latest", "backup-1", "backup-2", "backup-3")
+                        for s in suffixes
+                    ),
+                    *stale_files,
                     f"{base}-alpha5.iso",
                 ])
 
@@ -1259,12 +1262,9 @@ class TestReleaseSafetyInvariants(unittest.TestCase):
                 )
 
                 expected_rotation = [
-                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-2.iso R2:testing/{base}-backup-3.iso",
-                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-2.iso-CHECKSUM R2:testing/{base}-backup-3.iso-CHECKSUM",
-                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-1.iso R2:testing/{base}-backup-2.iso",
-                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-1.iso-CHECKSUM R2:testing/{base}-backup-2.iso-CHECKSUM",
-                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-latest.iso R2:testing/{base}-backup-1.iso",
-                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-latest.iso-CHECKSUM R2:testing/{base}-backup-1.iso-CHECKSUM",
+                    f"copyto --log-level INFO --s3-no-check-bucket R2:testing/{base}-{src}.iso{s} R2:testing/{base}-{dst}.iso{s}"
+                    for src, dst in (("backup-2", "backup-3"), ("backup-1", "backup-2"), ("latest", "backup-1"))
+                    for s in suffixes
                 ]
                 self.assertEqual(
                     calls[: len(expected_rotation)],
@@ -1273,8 +1273,7 @@ class TestReleaseSafetyInvariants(unittest.TestCase):
                 )
                 # Slots beyond 3 are pruned; named releases are never touched.
                 expected_prune = [
-                    f"deletefile --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-4.iso",
-                    f"deletefile --log-level INFO --s3-no-check-bucket R2:testing/{base}-backup-12.iso-CHECKSUM",
+                    f"deletefile --log-level INFO --s3-no-check-bucket R2:testing/{f}" for f in stale_files
                 ]
                 self.assertEqual(
                     [c for c in calls if c.startswith("deletefile ")],
