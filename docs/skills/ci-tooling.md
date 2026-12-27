@@ -53,6 +53,8 @@ new ISO  → latest        # atomically overwrite latest with new build
 
 **Order is critical.** Reversing any step overwrites a source before the copy completes. Using `copyto` instead of `moveto` eliminates the 404 window on `latest` while the new ISO uploads and prevents missing backup slots if the job is interrupted (#570).
 
+In `build-iso.yml` each copy moves the ISO together with its `-CHECKSUM` and the checksum's signature files, byte-for-byte. A backup that loses its signature cannot be verified.
+
 Slots beyond 3 are pruned by the `Delete backup slots beyond 3` step.
 
 ### Current variants

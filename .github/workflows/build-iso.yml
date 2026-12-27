@@ -394,7 +394,6 @@ jobs:
           sudo apt-get install -y rclone -qq
           ISO="${{ steps.iso.outputs.path }}"
           LATEST_NAME="${{ steps.iso.outputs.latest_name }}"
-          LATEST_CHECKSUM="${LATEST_NAME}-CHECKSUM"
 
           # Rotate stable backups via server-side copy before publishing new latest.
           # Use copyto instead of moveto so neither latest nor any backup slot is
@@ -409,15 +408,21 @@ jobs:
             fi
           }
 
-          copy_if_exists "dakota-live-backup-2.iso" "dakota-live-backup-3.iso"
-          copy_if_exists "dakota-live-backup-2.iso-CHECKSUM" "dakota-live-backup-3.iso-CHECKSUM"
-          copy_if_exists "dakota-live-backup-1.iso" "dakota-live-backup-2.iso"
-          copy_if_exists "dakota-live-backup-1.iso-CHECKSUM" "dakota-live-backup-2.iso-CHECKSUM"
-          copy_if_exists "${LATEST_NAME}" "dakota-live-backup-1.iso"
-          copy_if_exists "${LATEST_CHECKSUM}" "dakota-live-backup-1.iso-CHECKSUM"
+          # The signature files move with the checksum they sign, unchanged, so a
+          # backup can be verified the same way as latest.
+          rotate() {
+            local suffix
+            for suffix in "" -CHECKSUM -CHECKSUM.sigstore.json -CHECKSUM.sig -CHECKSUM.pem; do
+              copy_if_exists "$1${suffix}" "$2${suffix}"
+            done
+          }
+
+          rotate "dakota-live-backup-2.iso" "dakota-live-backup-3.iso"
+          rotate "dakota-live-backup-1.iso" "dakota-live-backup-2.iso"
+          rotate "${LATEST_NAME}" "dakota-live-backup-1.iso"
 
           # Delete backup slots beyond 3 if stale objects exist from older layouts.
-          rclone lsf R2:testing --files-only | grep -E '^dakota-live-backup-[0-9]+\.iso(-CHECKSUM)?$' | \
+          rclone lsf R2:testing --files-only | grep -E '^dakota-live-backup-[0-9]+\.iso(-CHECKSUM(\.(sigstore\.json|sig|pem))?)?$' | \
           while read -r f; do
             n="$(sed -E 's/^dakota-live-backup-([0-9]+).*/\1/' <<<"${f}")"
             if [[ "${n}" -gt 3 ]]; then

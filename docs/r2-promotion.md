@@ -130,7 +130,8 @@ The `.sigstore.json` bundle is the keyless cosign signature of the `latest` chec
 [Verifying a downloaded ISO](ci.md#verifying-a-downloaded-iso) for the check. The `.sig`/`.pem`
 pair is the same keyless signature in the older separate-file format, still published
 alongside for now. Named releases carry the same signature, copied unchanged by
-`promote-release.yml`; backup slots carry no signature.
+`promote-release.yml`, and so do the `dakota-live-backup-*` slots, copied unchanged by the
+rotation in `build-iso.yml`. The `utah-live-backup-*` slots carry no signature.
 
 The `bluefin-live-*` and `bluefin-lts-hwe-live-*` URLs are retired (#228): those matrix
 entries are commented out in `build-iso-utah.yml` and are not `promote-release.yml`
