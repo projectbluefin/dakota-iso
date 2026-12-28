@@ -45,7 +45,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install just
-        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8 (just)
+        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9 (just)
         with:
           tool: just
 
