@@ -145,18 +145,19 @@ class TestLuksUnlock(unittest.TestCase):
     @patch("time.sleep")
     @patch("subprocess.run")
     def test_virsh_send_passphrase_edge_cases(self, mock_run, mock_sleep):
-        # Test spaces, underscores, uppercase (skipped) and special chars (skipped)
+        # Test spaces, underscores, uppercase and special chars (skipped)
         luks_unlock.virsh_send_passphrase("myvm", "a_B $")
 
         # 'a' -> KEY_A
-        # '_' -> KEY_MINUS
-        # 'B' -> skipped (only lowercase is mapped in key_map)
+        # '_' -> KEY_LEFTSHIFT + KEY_MINUS
+        # 'B' -> KEY_LEFTSHIFT + KEY_B
         # ' ' -> KEY_SPACE
         # '$' -> skipped
         # Always followed by KEY_ENTER
         expected_calls = [
             (["virsh", "send-key", "myvm", "--codeset", "linux", "KEY_A"],),
-            (["virsh", "send-key", "myvm", "--codeset", "linux", "KEY_MINUS"],),
+            (["virsh", "send-key", "myvm", "--codeset", "linux", "KEY_LEFTSHIFT", "KEY_MINUS"],),
+            (["virsh", "send-key", "myvm", "--codeset", "linux", "KEY_LEFTSHIFT", "KEY_B"],),
             (["virsh", "send-key", "myvm", "--codeset", "linux", "KEY_SPACE"],),
             (["virsh", "send-key", "myvm", "--codeset", "linux", "KEY_ENTER"],)
         ]
@@ -197,18 +198,19 @@ class TestLuksUnlock(unittest.TestCase):
     @patch("time.sleep")
     @patch("subprocess.run")
     def test_qemu_send_passphrase_edge_cases(self, mock_run, mock_sleep):
-        # Test spaces, underscores, uppercase (skipped) and special chars (skipped)
+        # Test spaces, underscores, uppercase and special chars (skipped)
         luks_unlock.qemu_send_passphrase("/tmp/sock", "a_B $")
 
         # 'a' -> a
         # '_' -> shift-minus
-        # 'B' -> skipped (uppercase not in map)
+        # 'B' -> shift-b
         # ' ' -> spc
         # '$' -> skipped
         # Always followed by ret
         expected_calls = [
             (["socat", "-", "UNIX-CONNECT:/tmp/sock"], b"sendkey a\n"),
             (["socat", "-", "UNIX-CONNECT:/tmp/sock"], b"sendkey shift-minus\n"),
+            (["socat", "-", "UNIX-CONNECT:/tmp/sock"], b"sendkey shift-b\n"),
             (["socat", "-", "UNIX-CONNECT:/tmp/sock"], b"sendkey spc\n"),
             (["socat", "-", "UNIX-CONNECT:/tmp/sock"], b"sendkey ret\n")
         ]
@@ -609,7 +611,7 @@ class TestQemuCheckSerialEdgeCases(unittest.TestCase):
 
 
 class TestVirshSendPassphraseEdgeCases(unittest.TestCase):
-    """Additional coverage: all-lowercase letters and all-digits have no warnings."""
+    """Additional coverage: all letters and all digits have no warnings."""
 
     def _collect_warnings(self, passphrase: str) -> str:
         import io
@@ -631,17 +633,10 @@ class TestVirshSendPassphraseEdgeCases(unittest.TestCase):
         warnings = self._collect_warnings("0123456789")
         self.assertNotIn("WARNING", warnings)
 
-    def test_uppercase_triggers_warning(self):
-        """Uppercase letters are not in the virsh key map → each emits a warning."""
-        import io
-        buf = io.StringIO()
-        with (
-            patch("subprocess.run", return_value=MagicMock()),
-            patch("time.sleep"),
-            patch("sys.stderr", buf),
-        ):
-            luks_unlock.virsh_send_passphrase("vm", "A")
-        self.assertIn("WARNING", buf.getvalue())
+    def test_all_uppercase_ascii_no_warnings(self):
+        import string
+        warnings = self._collect_warnings(string.ascii_uppercase)
+        self.assertNotIn("WARNING", warnings)
 
     def test_special_chars_trigger_warning(self):
         import io
@@ -658,16 +653,17 @@ class TestVirshSendPassphraseEdgeCases(unittest.TestCase):
 class TestQemuSendPassphraseEdgeCases(unittest.TestCase):
     """Additional coverage for qemu_send_passphrase."""
 
-    def test_uppercase_triggers_warning(self):
+    def test_all_uppercase_ascii_no_warnings(self):
         import io
+        import string
         buf = io.StringIO()
         with (
             patch("subprocess.run", return_value=MagicMock()),
             patch("time.sleep"),
             patch("sys.stderr", buf),
         ):
-            luks_unlock.qemu_send_passphrase("/sock", "Z")
-        self.assertIn("WARNING", buf.getvalue())
+            luks_unlock.qemu_send_passphrase("/sock", string.ascii_uppercase)
+        self.assertNotIn("WARNING", buf.getvalue())
 
     def test_underscore_and_minus_differ(self):
         """_ → shift-minus and - → minus must be distinct QEMU key names."""
