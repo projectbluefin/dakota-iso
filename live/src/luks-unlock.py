@@ -50,21 +50,24 @@ def virsh_screenshot_size(vm: str, path: str) -> int:
 
 
 def virsh_send_passphrase(vm: str, passphrase: str):
+    # Keys given to one send-key call are pressed together, so a shifted
+    # character is KEY_LEFTSHIFT plus its base key.
     key_map = {
-        c: f"KEY_{c.upper()}" for c in "abcdefghijklmnopqrstuvwxyz"
+        c: [f"KEY_{c.upper()}"] for c in "abcdefghijklmnopqrstuvwxyz"
     }
-    key_map.update({str(i): f"KEY_{i}" for i in range(10)})
-    key_map["-"] = "KEY_MINUS"
-    key_map["_"] = "KEY_MINUS"
-    key_map[" "] = "KEY_SPACE"
+    key_map.update({c.upper(): ["KEY_LEFTSHIFT", *keys] for c, keys in key_map.items()})
+    key_map.update({str(i): [f"KEY_{i}"] for i in range(10)})
+    key_map["-"] = ["KEY_MINUS"]
+    key_map["_"] = ["KEY_LEFTSHIFT", "KEY_MINUS"]
+    key_map[" "] = ["KEY_SPACE"]
 
     for ch in passphrase:
-        key = key_map.get(ch)
-        if key is None:
+        keys = key_map.get(ch)
+        if keys is None:
             print(f"[luks-unlock] WARNING: no key mapping for {ch!r}", file=sys.stderr)
             continue
         subprocess.run(
-            ["virsh", "send-key", vm, "--codeset", "linux", key],
+            ["virsh", "send-key", vm, "--codeset", "linux", *keys],
             capture_output=True,
         )
         time.sleep(0.08)
@@ -134,6 +137,7 @@ def qemu_send_passphrase(sock: str, passphrase: str):
     # QEMU HMP sendkey takes individual key names (one per invocation).
     # Keys are sent one character at a time with a small delay.
     key_map = {c: c for c in "abcdefghijklmnopqrstuvwxyz0123456789"}
+    key_map.update({c.upper(): f"shift-{c}" for c in "abcdefghijklmnopqrstuvwxyz"})
     key_map["-"] = "minus"
     key_map["_"] = "shift-minus"
     key_map[" "] = "spc"
