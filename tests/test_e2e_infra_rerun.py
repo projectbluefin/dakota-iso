@@ -9,7 +9,9 @@ import contextlib
 import http.server
 import importlib.util
 import io
+import json
 import os
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -155,6 +157,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b'{"jobs": [{"id": 1, "name": "a", "conclusion": "failure"},'
                              b' {"id": 2, "name": "b", "conclusion": "failure"}]}')
+        elif "/actions/runs/9/jobs" in self.path:
+            # A full first page, so the only failure is on the second one.
+            page = self.path.rpartition("&page=")[2]
+            jobs = {"1": [{"id": i, "name": "ok", "conclusion": "success"} for i in range(100)],
+                    "2": [{"id": 200, "name": "late", "conclusion": "timed_out"}]}[page]
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"jobs": jobs}).encode())
 
     def log_message(self, *args):
         pass
@@ -184,6 +194,10 @@ class ApiTests(unittest.TestCase):
 
     def test_only_failed_and_cancelled_jobs_are_classified(self):
         self.assertEqual([j["id"] for j in rerun.failed_jobs("o/r", "7", "t")], [1, 4])
+
+    def test_a_failed_job_on_a_later_page_is_classified(self):
+        # Missed, it could not veto a re-run that the other failures allow.
+        self.assertEqual([j["id"] for j in rerun.failed_jobs("o/r", "9", "t")], [200])
 
     def test_main_writes_the_decision_to_github_output(self):
         # Run 8 has two failed jobs: job 1's log is the blob below, job 2 has no log.
@@ -226,6 +240,39 @@ class WorkflowTests(unittest.TestCase):
         # Any event counts as newer: an older ISO build must not publish over a newer one.
         self.assertIn('-f branch="$BRANCH"', script)
         self.assertNotIn("event=", script)
+
+    def test_the_re_run_starts_only_for_an_untouched_newest_run(self):
+        script = self.workflow["jobs"]["rerun"]["steps"][0]["run"]
+        for state, newest, reruns in (
+            ("completed 1", "41", True),
+            ("completed 2", "41", False),    # re-run by hand, and finished
+            ("in_progress 2", "41", False),  # re-run by hand, still going
+            ("completed 1", "42", False),    # a newer build may already be published
+        ):
+            with self.subTest(state=state, newest=newest), tempfile.TemporaryDirectory() as tmp:
+                log = Path(tmp) / "reruns"
+                log.touch()
+                gh = Path(tmp) / "gh"
+                # Any other call fails the step.
+                gh.write_text(
+                    '#!/bin/sh\n'
+                    'case "$*" in\n'
+                    '  "api repos/o/r/actions/runs/41 "*) echo "$STATE" ;;\n'
+                    '  "api "*"repos/o/r/actions/workflows/7/runs -f branch=main "*) echo "$NEWEST" ;;\n'
+                    '  "run rerun "*) echo "$*" >> "$RERUN_LOG" ;;\n'
+                    '  *) echo "unexpected gh call: $*" >&2; exit 1 ;;\n'
+                    'esac\n'
+                )
+                gh.chmod(0o755)
+                env = os.environ | {
+                    "PATH": f"{tmp}:{os.environ['PATH']}",
+                    "STATE": state, "NEWEST": newest, "RERUN_LOG": str(log),
+                    "GITHUB_STEP_SUMMARY": str(Path(tmp) / "summary"),
+                    "REPOSITORY": "o/r", "RUN_ID": "41", "WORKFLOW_ID": "7", "BRANCH": "main",
+                }
+                subprocess.run(["bash", "-c", script], env=env, capture_output=True, check=True)
+                self.assertEqual(log.read_text(),
+                                 "run rerun 41 --failed --repo o/r\n" if reruns else "")
 
     def test_only_the_re_run_job_can_write(self):
         self.assertEqual(self.workflow["permissions"], {})
