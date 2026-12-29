@@ -1280,10 +1280,19 @@ class TestReleaseSafetyInvariants(unittest.TestCase):
                     expected_prune,
                     f"{workflow.name} must prune exactly the backup slots beyond 3: {calls}",
                 )
+                # Without its signature files the published checksum cannot be verified.
+                latest = f"{base}-latest.iso"
+                expected_publish = [
+                    f"copyto --log-level INFO --s3-no-check-bucket output/{base}.iso R2:testing/{latest}",
+                    *(
+                        f"copyto --log-level INFO --s3-no-check-bucket output/{latest}{s} R2:testing/{latest}{s}"
+                        for s in ("-CHECKSUM", "-CHECKSUM.sigstore.json", "-CHECKSUM.sig", "-CHECKSUM.pem")
+                    ),
+                ]
                 self.assertEqual(
-                    calls[len(expected_rotation) + len(expected_prune)],
-                    f"copyto --log-level INFO --s3-no-check-bucket output/{base}.iso R2:testing/{base}-latest.iso",
-                    f"{workflow.name} must publish the new ISO to latest after rotation: {calls}",
+                    calls[len(expected_rotation) + len(expected_prune):],
+                    expected_publish,
+                    f"{workflow.name} must publish the new ISO and its signed checksum to latest after rotation: {calls}",
                 )
 
     def test_readme_download_table_has_last_three_builds_links(self):
