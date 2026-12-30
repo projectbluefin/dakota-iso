@@ -1,7 +1,12 @@
 """Pure parts of image-installer/e2e-gui.py: page classification and the disk row text."""
+import contextlib
 import importlib.util
+import io
+import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("e2e_gui", ROOT / "image-installer" / "e2e-gui.py")
@@ -79,6 +84,55 @@ class HelpersTest(unittest.TestCase):
     def test_recovery_key_shape(self):
         self.assertTrue(gui.KEY_RE.fullmatch("-".join(["abcdefgh"] * 8)))
         self.assertFalse(gui.KEY_RE.fullmatch("-".join(["abcdefgh"] * 7)))
+
+
+class FrozenDesktopTest(unittest.TestCase):
+    """An app that never opens is blamed on the desktop only when the desktop is frozen."""
+
+    def open_app(self, ping, stacks="stacks"):
+        """Run the open-an-app step on a guest where no app ever appears."""
+        self.commands = []
+
+        def run(cmd, user=None, timeout=120, check=False):
+            self.commands.append(cmd)
+            if cmd == gui.SHELL_STACKS and isinstance(stacks, Exception):
+                raise stacks
+            return {gui.SHELL_PING: ping, gui.SHELL_STACKS: stacks}.get(cmd, "org.gnome.TextEditor")
+
+        now = iter(range(0, 10**6, 60))
+        with tempfile.TemporaryDirectory() as tmp:
+            harness = object.__new__(gui.Harness)
+            harness.args = types.SimpleNamespace(open_apps=["org.gnome.TextEditor"])
+            harness.work = Path(tmp)
+            harness.run = run
+            harness.key = lambda key: None
+            harness.shot = lambda label, proves: self.commands.append(f"shot {label}")
+            harness.atspi_apps = lambda user: set()
+            clock = mock.Mock(time=lambda: next(now), sleep=lambda seconds: None)
+            with mock.patch.object(gui, "time", clock), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(gui.Fail) as failure:
+                    harness.desktop()
+            saved = Path(tmp) / "shell-stacks.txt"
+            return str(failure.exception), saved.read_text() if saved.exists() else None
+
+    def test_a_shell_that_does_not_answer_is_named_and_its_stacks_kept(self):
+        reason, stacks = self.open_app("Error: Timeout was reached")
+        self.assertIn("the desktop is frozen", reason)
+        self.assertEqual(stacks, "stacks")
+        # The frozen frame first: collecting the stacks ends the Shell.
+        self.assertLess(self.commands.index("shot fail-app"), self.commands.index(gui.SHELL_STACKS))
+
+    def test_a_shell_that_answers_or_fails_otherwise_is_left_alone(self):
+        for ping in ("(<false>,)", "Error: ServiceUnknown", "gdbus: command not found"):
+            with self.subTest(ping=ping):
+                reason, stacks = self.open_app(ping)
+                self.assertEqual(reason, "org.gnome.TextEditor did not open a window")
+                self.assertIsNone(stacks)
+                self.assertNotIn(gui.SHELL_STACKS, self.commands)
+
+    def test_stacks_that_cannot_be_collected_do_not_hide_the_reason(self):
+        reason, _ = self.open_app("Error: Timeout was reached", gui.Fail("guest agent did not answer"))
+        self.assertIn("the desktop is frozen", reason)
 
 
 if __name__ == "__main__":
