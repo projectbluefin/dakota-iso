@@ -62,6 +62,10 @@ and a bundled app. It uploads logs and screenshots as diagnostic artifacts
 only. It has no schedule, OIDC signing permission, R2 credentials, or release
 artifact.
 
+If the bundled app does not open, the test asks GNOME Shell for a reply. When
+none comes, the run fails with `the desktop is frozen` and the artifact holds
+`e2e-gui/shell-stacks.txt`, which shows where each Shell thread was waiting.
+
 This lane is not Dakota's ISO pipeline. Dakota's ISOs come from
 `projectbluefin/dakota` and use its no-restart installer; the EROFS track here
 reboots after installation and is experimental.

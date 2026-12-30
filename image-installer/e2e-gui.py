@@ -67,6 +67,20 @@ PASSWORD = "dakotatest2026"
 TIMEZONE_SEARCH_HINT = "search for a city"
 TIMEZONE_CITY = "Berlin"
 KEY_RE = re.compile(r"[a-z]{8}(?:-[a-z]{8}){7}")
+# Asks GNOME Shell for a property on the session bus. A frozen Shell leaves the
+# call unanswered, which gdbus reports as SHELL_TIMED_OUT.
+SHELL_PING = ("gdbus call --timeout 60 --session --dest org.gnome.Shell --object-path /org/gnome/Shell "
+              "--method org.freedesktop.DBus.Properties.Get org.gnome.Shell OverviewActive")
+SHELL_TIMED_OUT = "Timeout was reached"
+# Where a frozen Shell is stuck. The image promises no debugger, but
+# systemd-coredump unwinds every thread of a process that aborts. It ends the
+# Shell, so run it only on one that no longer answers. Every part is best effort.
+SHELL_STACKS = (f"for p in $(pgrep -u {USER} -x gnome-shell); do "
+                "echo \"== gnome-shell $p threads\"; ps -L -o tid,stat,wchan:32,comm -p $p 2>&1; "
+                "kill -ABRT $p; "
+                "for _ in $(seq 60); do coredumpctl info --no-pager $p >/dev/null 2>&1 && break; sleep 2; done; "
+                "echo \"== gnome-shell $p stacks\"; coredumpctl info --no-pager $p 2>&1; done; "
+                "echo '== journal'; journalctl -b --no-pager -o short-monotonic 2>&1 | tail -n 200")
 
 AGENT = r'''
 import base64, json, os, pwd, subprocess, time
@@ -863,11 +877,22 @@ class Harness:
         if not new:
             log(self.run(f"cat /tmp/e2e-app.log; pgrep -a -u {USER} bwrap", user=USER))
             self.shot("fail-app", f"FAILURE: {pick} did not open a window")
+            self.require_shell()
             raise Fail(f"{pick} did not open a window")
         log(f"  {pick} is on the accessibility bus as {sorted(new)}")
         time.sleep(5)
         self.shot(f"app-{slug(pick)}", f"Bundled Flatpak app {pick} opened from the desktop session (offline)")
         self.results[f"open {pick}"] = "pass"
+
+    def require_shell(self) -> None:
+        """Fail with the reason, and keep the Shell's stacks, when the desktop is frozen."""
+        if SHELL_TIMED_OUT not in self.run(SHELL_PING, user=USER):
+            return
+        try:
+            (self.work / "shell-stacks.txt").write_text(self.run(SHELL_STACKS, timeout=300))
+        except (Fail, OSError) as e:
+            log(f"  could not collect the Shell's stacks: {e}")
+        raise Fail("the desktop is frozen: GNOME Shell does not answer on D-Bus (shell-stacks.txt)")
 
     def system_checks(self) -> None:
         script = medium.CHECK_SCRIPT % {"flatpaks": self.args.flatpaks}
