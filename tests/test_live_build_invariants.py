@@ -2135,3 +2135,28 @@ class TestFishermanEnospcReport(unittest.TestCase):
                 f"The ENOSPC report must still contain {needle!r} so the CI log "
                 f"shows which RAM-backed mount filled.",
             )
+
+
+class TestImageBuilderCloneIsPinned(unittest.TestCase):
+    """The pinned-fetches allowlist silences the image-builder-cli clone, so the
+    commit pin that makes that clone safe is asserted here instead."""
+
+    def test_every_clone_is_reset_to_a_full_commit(self):
+        lines = (REPO / "justfile").read_text(encoding="utf-8").splitlines()
+        clones = [
+            i for i, line in enumerate(lines)
+            if re.match(r"\s*git clone\b.*image-builder-cli", line)
+        ]
+        self.assertTrue(clones, "expected an image-builder-cli clone in the justfile")
+
+        for i in clones:
+            branch = []
+            for line in lines[i + 1:]:
+                if re.match(r"\s*(else|elif|fi)\b", line):
+                    break
+                branch.append(line.strip())
+            self.assertTrue(
+                any(re.fullmatch(r"git reset --hard [0-9a-f]{40}", ln) for ln in branch),
+                f"justfile line {i + 1}: clone must be followed by "
+                "'git reset --hard <40-hex commit>' before the branch ends",
+            )

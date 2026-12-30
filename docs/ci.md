@@ -581,8 +581,7 @@ the repository for fetches pinned to a moving target: download URLs on `latest`/
 `@sha256` digest, and `bootc switch`/`ostree rebase` without a signature policy.
 Intentional exceptions go in `.github/pinned-fetches-allowlist.txt` — one rule id or
 substring per line, `#` comments allowed. Entries are bare substring matches, so keep them
-as narrow as possible (the current `localhost/` entry should be tightened before the
-flip below).
+as narrow as possible.
 
 The job runs in `mode: warn` (findings are reported, never blocking) pending the
 [#294](https://github.com/projectbluefin/dakota-iso/issues/294) follow-up that flips it

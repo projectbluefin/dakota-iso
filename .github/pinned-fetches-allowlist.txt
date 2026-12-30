@@ -6,3 +6,10 @@
 # (for example https://evil.example/localhost/x), hiding a real, unpinned fetch.
 localhost/dakota-nvidia-live
 localhost/${{ matrix.live_target }}-live
+# False positive (mutable-url): the ":latest" is example text inside the justfile
+# error message for a missing payload_ref. Nothing is downloaded by that line.
+create it with the base image reference, e.g.: echo
+# False positive (unpinned-clone): build-image-builder runs "git reset --hard" to
+# a full commit SHA right after this clone, which the line-by-line check cannot
+# see. tests/test_live_build_invariants.py fails if that pin is removed.
+git clone https://github.com/osbuild/image-builder-cli.git
