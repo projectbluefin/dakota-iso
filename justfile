@@ -290,10 +290,11 @@ build-image-builder:
         GO_BIN="go"
     fi
     $GO_BIN mod tidy
-    $GO_BIN mod edit -replace github.com/osbuild/images=github.com/ondrejbudai/images@bootc-generic-iso-dev
+    # Pinned to commit c1aee65dbc4e of the bootc-generic-iso-dev branch. Never use the
+    # branch name here: a push to it would change the code we build. To update, see docs/build.md.
+    $GO_BIN mod edit -replace github.com/osbuild/images=github.com/ondrejbudai/images@v0.0.0-20260129090752-c1aee65dbc4e
     $GO_BIN get github.com/osbuild/blueprint@v1.22.0
-    # GOPROXY=direct so we always fetch the latest bootc-generic-iso-dev branch
-    GOPROXY=direct $GO_BIN mod tidy
+    $GO_BIN mod tidy
     podman build --security-opt label=disable --security-opt seccomp=unconfined -t {{image-builder-dev}} .
 
 iso-in-container target:
