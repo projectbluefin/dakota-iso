@@ -1,6 +1,6 @@
 ARG SOURCE_IMAGE
 ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:43@sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51
-ARG GNOME_BUILDER_IMAGE=registry.fedoraproject.org/fedora:44@sha256:ec3e1c1d904bd7493182ad0467cc017c1108a4c97f254c3cd8a88eeff9526057
+ARG GNOME_BUILDER_IMAGE=registry.fedoraproject.org/fedora:44@sha256:b9f0e85b6a0a26f115299c7ec0449552699a759b12d06ae35caf170c0ebdcb31
 
 FROM ${BUILDER_IMAGE} AS sysinstall
 ARG SYSTEMD_REPO=https://github.com/hanthor/systemd.git
