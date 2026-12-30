@@ -796,7 +796,8 @@ e2e target:
     rm -f /var/tmp/dakota-luks-install-*.qcow2 /var/tmp/dakota-luks-scratch-*.img \
                "{{luks-qemu-monitor-live}}" "{{luks-qemu-monitor-installed}}" \
                "{{luks-qemu-serial-live}}" "{{luks-qemu-serial-installed}}"
-    just luks-test-qemu {{target}}
+    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} qemu-smp={{qemu-smp}} \
+         luks-passphrase={{quote(luks-passphrase)}} luks-test-qemu {{target}}
 
 # Run the full LUKS end-to-end test in QEMU (CI entry point).
 # Builds nothing — expects the ISO to already exist in {{output_dir}}.
@@ -832,13 +833,17 @@ luks-test-qemu target installer_channel="dev":
     trap 'rc=$(e2e_status $?); (( rc == 0 )) || echo "LUKS E2E failed: exit $rc ($(e2e_phase_name "$rc"))" >&2; exit "$rc"' EXIT
     e2e_deadline_start on_deadline
     E2E_PHASE_EXIT=11
-    just luks-qemu-disk="$DISK" luks-scratch-disk="$SCRATCH" luks-boot-qemu-live {{target}}
+    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} qemu-smp={{qemu-smp}} \
+         luks-qemu-disk="$DISK" luks-scratch-disk="$SCRATCH" luks-boot-qemu-live {{target}}
     E2E_PHASE_EXIT=12
-    just luks-qemu-ssh-port={{luks-qemu-ssh-port}} luks-install-qemu {{target}}
+    just luks-passphrase={{quote(luks-passphrase)}} \
+         luks-qemu-ssh-port={{luks-qemu-ssh-port}} luks-install-qemu {{target}}
     E2E_PHASE_EXIT=13
-    just luks-qemu-disk="$DISK" luks-scratch-disk="$SCRATCH" luks-qemu-ssh-port-installed={{luks-qemu-ssh-port-installed}} luks-boot-qemu-installed {{target}}
+    just qemu-mem={{qemu-mem}} qemu-smp={{qemu-smp}} \
+         luks-qemu-disk="$DISK" luks-scratch-disk="$SCRATCH" luks-qemu-ssh-port-installed={{luks-qemu-ssh-port-installed}} luks-boot-qemu-installed {{target}}
     E2E_PHASE_EXIT=14
-    just luks-qemu-monitor-installed={{luks-qemu-monitor-installed}} \
+    just luks-passphrase={{quote(luks-passphrase)}} \
+         luks-qemu-monitor-installed={{luks-qemu-monitor-installed}} \
          luks-qemu-serial-installed={{luks-qemu-serial-installed}} \
          luks-unlock-qemu {{target}}
     E2E_PHASE_EXIT=15
@@ -1174,7 +1179,7 @@ plain-e2e target:
     rm -f "{{plain-qemu-disk}}" "{{plain-scratch-disk}}" \
                "{{plain-qemu-monitor-live}}" "{{plain-qemu-monitor-installed}}" \
                "{{plain-qemu-serial-live}}" "{{plain-qemu-serial-installed}}"
-    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} plain-test-qemu {{target}}
+    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} qemu-smp={{qemu-smp}} plain-test-qemu {{target}}
 
 # Low-RAM regression gate: strict media preflight streams the actual embedded
 # blobs without exporting into tmpfs. The deliberately invalid disk prevents
@@ -1223,7 +1228,7 @@ plain-test-qemu target:
     trap 'rc=$(e2e_status $?); (( rc == 0 )) || echo "Plain E2E failed: exit $rc ($(e2e_phase_name "$rc"))" >&2; exit "$rc"' EXIT
     e2e_deadline_start on_deadline
     E2E_PHASE_EXIT=11
-    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} plain-qemu-disk={{plain-qemu-disk}} \
+    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} qemu-smp={{qemu-smp}} plain-qemu-disk={{plain-qemu-disk}} \
          plain-qemu-monitor-live={{plain-qemu-monitor-live}} \
          plain-qemu-serial-live={{plain-qemu-serial-live}} \
          plain-qemu-ssh-port={{plain-qemu-ssh-port}} \
@@ -1234,7 +1239,7 @@ plain-test-qemu target:
          plain-qemu-disk={{plain-qemu-disk}} \
          plain-install-qemu {{target}}
     E2E_PHASE_EXIT=13
-    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} plain-qemu-disk={{plain-qemu-disk}} \
+    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} qemu-smp={{qemu-smp}} plain-qemu-disk={{plain-qemu-disk}} \
          plain-qemu-monitor-installed={{plain-qemu-monitor-installed}} \
          plain-qemu-serial-installed={{plain-qemu-serial-installed}} \
          plain-qemu-ssh-port-installed={{plain-qemu-ssh-port-installed}} \
@@ -1260,7 +1265,7 @@ gui-e2e target:
            "{{plain-qemu-monitor-live}}" "{{plain-qemu-monitor-installed}}" \
            "{{plain-qemu-serial-live}}" "{{plain-qemu-serial-installed}}" \
            "${DRIVER_LOG}" "${INSTALLER_LOG}"
-    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} plain-qemu-disk={{plain-qemu-disk}} \
+    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} qemu-smp={{qemu-smp}} plain-qemu-disk={{plain-qemu-disk}} \
          plain-qemu-monitor-live={{plain-qemu-monitor-live}} \
          plain-qemu-serial-live={{plain-qemu-serial-live}} \
          plain-qemu-ssh-port={{plain-qemu-ssh-port}} \
@@ -1316,7 +1321,7 @@ gui-e2e target:
     echo "system_powerdown" | $SOCAT_PREFIX socat - "UNIX-CONNECT:{{plain-qemu-monitor-live}}" 2>/dev/null || true
     sleep 5
     echo "quit" | $SOCAT_PREFIX socat - "UNIX-CONNECT:{{plain-qemu-monitor-live}}" 2>/dev/null || true
-    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} plain-qemu-disk={{plain-qemu-disk}} \
+    just output_dir={{output_dir}} qemu-mem={{qemu-mem}} qemu-smp={{qemu-smp}} plain-qemu-disk={{plain-qemu-disk}} \
          plain-qemu-monitor-installed={{plain-qemu-monitor-installed}} \
          plain-qemu-serial-installed={{plain-qemu-serial-installed}} \
          plain-qemu-ssh-port-installed={{plain-qemu-ssh-port-installed}} \

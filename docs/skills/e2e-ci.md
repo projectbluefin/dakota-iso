@@ -320,6 +320,10 @@ as default — E2E uses `btrfs`. If this ever changes, update the E2E recipe too
 just qemu-mem=16384 qemu-smp=16 plain-test-qemu dakota
 ```
 
+A recipe that calls `just` again starts from the `justfile` defaults: overrides
+given on the command line are not inherited. Pass `output_dir`, `qemu-mem`,
+`qemu-smp` and `luks-passphrase` on in every nested call that uses them.
+
 Do not hardcode `-m 4096 -smp 4` in any new QEMU command — use `{{qemu-mem}}` / `{{qemu-smp}}` justfile variables.
 
 ---

@@ -167,6 +167,20 @@ class HarnessPhases(unittest.TestCase):
         self.assertIn("e2e_deadline_start on_deadline", body)
         self.assertEqual(re.findall(r"E2E_PHASE_EXIT=(\d+)", body), ["11", "12", "13", "15"])
 
+    def test_harnesses_forward_command_line_overrides(self):
+        """A nested `just` starts from the justfile defaults, so each call must pass overrides on."""
+        overrides = ("output_dir", "qemu-mem", "qemu-smp", "luks-passphrase")
+        for harness in ("e2e", "luks-test-qemu", "plain-e2e", "plain-test-qemu", "gui-e2e"):
+            body = self._recipe(harness).replace("\\\n", " ")
+            calls = re.findall(r"^ +just (.*) ([a-z0-9-]+) \{\{target\}\}$", body, re.M)
+            self.assertTrue(calls, harness)
+            for args, callee in calls:
+                used = self._recipe(callee)
+                for name in overrides:
+                    if re.search(rf"\{{\{{(?:quote\()?{name}\)?\}}\}}", used):
+                        with self.subTest(harness=harness, callee=callee, override=name):
+                            self.assertRegex(args, rf"(?:^|\s){name}=\{{\{{(?:quote\()?{name}\)?\}}\}}")
+
 
 if __name__ == "__main__":
     unittest.main()
