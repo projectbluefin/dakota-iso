@@ -105,7 +105,10 @@ if ! command -v cosign >/dev/null 2>&1; then
 fi
 
 echo "==> Verifying cosign signature: ${ref} (signed from ${signing_repo})" >&2
+# Our images carry a legacy .sig signature; their only new-format bundles are
+# attestations, which cosign v3.1.7 no longer accepts as a signature.
 verified=$(cosign verify "${ref}" \
+    --new-bundle-format=false \
     --certificate-oidc-issuer="${OIDC_ISSUER}" \
     --certificate-identity-regexp="${IDENTITY_REGEXP}" \
     --certificate-github-workflow-repository="${signing_repo}" \

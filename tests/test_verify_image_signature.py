@@ -120,6 +120,8 @@ class TestSigningRepositoryPin(VerifyImageSignatureHarness):
                     "https://token.actions.githubusercontent.com",
                 )
                 self.assertTrue(calls[0].startswith(f"verify {ref} "), calls[0])
+                # cosign >= 3.1.7 rejects our images' signatures without this.
+                self.assertEqual(self.cosign_flag(calls[0], "--new-bundle-format"), "false")
 
     def test_identity_regexp_requires_a_workflow_identity_in_the_organisation(self):
         self.assertEqual(self.run_script("ghcr.io/projectbluefin/utah:testing").returncode, 0)
