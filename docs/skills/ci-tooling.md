@@ -417,3 +417,12 @@ scheduled report that needs failure alerts, update the subscription in
 `.github/workflows/ci-alert.yml` and the coverage in
 `tests/test_ci_alert_publishers.py`. A successful scheduled run on `main`
 closes the existing alert.
+
+### Pin the Cosign release separately from the action (2026-12-31)
+
+The SHA for `sigstore/cosign-installer` v4.1.4 pins the action, which defaults
+to Cosign v3.1.5. The image verification script only downloads its fallback
+when Cosign is absent. Set `with.cosign-release` to `v3.1.7` on every installer
+step so CI uses the intended version for verification and signing. When
+updating the release, check the script's separate pin and update the expected
+version in `tests/test_cosign_workflows.py`.
