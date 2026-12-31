@@ -427,9 +427,10 @@ step so CI uses the intended version for verification and signing. When
 updating the release, check the script's separate pin and update the expected
 version in `tests/test_cosign_workflows.py`.
 
-`scripts/verify-image-signature.sh` passes `--new-bundle-format=false` to
-`cosign verify`. The images carry a legacy `.sig` signature, and their
-new-format bundles are attestations, which v3.1.7 rejects with
-`no matching signatures exist`. The unit tests stub out cosign, so check a new
-release against the live images before changing the pin. Drop the flag once the
-image repositories publish new-format signatures only.
+`scripts/verify-image-signature.sh` runs `cosign verify` with
+`--new-bundle-format=false` first, then without it. Dakota, Utah and Bluefin
+carry a legacy `.sig` signature that v3.1.7 reads only with the flag. Bluefin
+LTS `:stable` carries only a new-format signature, which the flag hides. The
+unit tests stub out cosign, so check a new release against live images from
+every family before changing the pin. Drop the first attempt once all image
+repositories publish new-format signatures.
