@@ -27,6 +27,7 @@ live/src/ is the single source of truth for the live ISO source tree; there is
 no second copy to keep in sync.
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -591,6 +592,40 @@ class TestConfigureLiveSyntax(unittest.TestCase):
             "/var/usrlocal which doesn't exist at container build time. "
             "Use /usr/share/applications/ instead.",
         )
+
+    def test_live_session_names_the_variant_it_installs(self):
+        """The Utah ISO must not offer to install Dakota."""
+        content = CONFIGURE_LIVE.read_text()
+        names = content[content.index('TARGET="${TARGET:-'):]
+        end = 'VARIANT_NAME="${VARIANT^}"\n'
+        names = names[:names.index(end) + len(end)]
+        labels = [
+            line for line in content.splitlines()
+            if re.match(r"(Name=.* Installer|Comment=Install .*)$", line)
+        ]
+        self.assertEqual(len(labels), 4, labels)
+        hostname = next(
+            line for line in content.splitlines() if "live-hostname.conf" in line
+        ).split(" > ")[0]
+        script = f"{names}cat << EOF\n" + "\n".join(labels) + f"\nEOF\n{hostname}\n"
+
+        for target, name in (
+            ("", "Dakota"), ("dakota-nvidia", "Dakota"),
+            ("utah", "Utah"), ("utah-nvidia-open", "Utah"),
+        ):
+            with self.subTest(target=target):
+                result = subprocess.run(
+                    ["bash", "-euc", script], env={**os.environ, "TARGET": target},
+                    capture_output=True, text=True, check=True,
+                )
+                self.assertEqual(
+                    sorted(result.stdout.splitlines()),
+                    sorted([
+                        *[f"Name={name} Installer"] * 3,
+                        f"Comment=Install {name} to your computer",
+                        f"f /etc/hostname 0644 - - - {name.lower()}-live",
+                    ]),
+                )
 
     def test_auto_launched_installer_enables_atspi_only_in_debug_builds(self):
         """Production ISOs must not receive GUI-test AT-SPI forcing."""
