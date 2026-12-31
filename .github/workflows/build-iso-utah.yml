@@ -112,9 +112,11 @@ jobs:
 
       - name: Log in to GHCR
         if: steps.should_build.outputs.build == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | \
-            sudo podman login ghcr.io -u ${{ github.actor }} --password-stdin
+          echo "$GHCR_TOKEN" | \
+            sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Install Cosign
         if: steps.should_build.outputs.build == 'true'
