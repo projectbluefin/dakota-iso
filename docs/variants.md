@@ -76,6 +76,9 @@ container target:
 
 The installer configs inside the ISO (`images.json`, `recipe.json`) are patched at
 build time to reference the correct image via `configure-live.sh`.
+The same script names the live session after the variant: `TARGET=utah` gives
+"Utah Installer" and the hostname `utah-live`. It does not use `distro_name` from
+`recipe.json`, because that is "Bluefin" for Dakota.
 
 ## Reading variant config: `scripts/variant-config.sh`
 

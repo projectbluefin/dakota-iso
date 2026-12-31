@@ -233,13 +233,21 @@ trap - EXIT
 # the welcome-dialog-last-shown-version=999 key below.
 rm -f /usr/share/applications/org.gnome.Tour.desktop
 
+TARGET="${TARGET:-dakota-nvidia}"
+
+# Derive variant name by stripping the -nvidia/-nvidia-open suffix
+VARIANT=$(echo "$TARGET" | sed 's/-nvidia-open$//;s/-nvidia$//')
+# Name shown to the user in the live session ("Dakota", "Utah"). Not the
+# recipe's distro_name, which is "Bluefin" for Dakota.
+VARIANT_NAME="${VARIANT^}"
+
 # App ID differs between stable and dev channel builds.  Define early so it
 # can be used in the desktop override and autostart sections below.
 INSTALLER_APP_ID="org.bootcinstaller.Installer"
 [[ "${INSTALLER_CHANNEL:-stable}" == "dev" ]] && INSTALLER_APP_ID="org.bootcinstaller.Installer.Devel"
 
 # Override the installer flatpak's desktop entry so it appears as
-# "Dakota Installer" with the dakota icon instead of "bootc Installer".
+# "<variant> Installer" with the dakota icon instead of "bootc Installer".
 # /usr/share/applications/ takes precedence over flatpak exports in XDG_DATA_DIRS.
 # Use /usr/share instead of /usr/local to avoid issues with /usr/local being a
 # dangling symlink on Fedora Silverblue-based images (e.g. bluefin) where
@@ -252,7 +260,7 @@ if [[ "${DEBUG:-0}" == "1" ]]; then
 fi
 cat > "/usr/share/applications/${INSTALLER_DESKTOP_ID}" << DESKTOPEOF
 [Desktop Entry]
-Name=Dakota Installer
+Name=${VARIANT_NAME} Installer
 Exec=/usr/bin/flatpak run ${INSTALLER_ATSPI_ARGS[*]} --branch=master --arch=x86_64 --command=bootc-installer ${INSTALLER_APP_ID}
 Icon=dakota
 Terminal=false
@@ -518,10 +526,6 @@ install -Dm644 "$SCRIPT_DIR/images/dakotaraptor.png" /usr/share/bootc-installer/
 #   bootloader       — "systemd" (default) or "grub"
 #   composefs        — "true" (default) or "false"
 #   images_json      — variant-specific images.json (optional, overrides live/src/etc/bootc-installer/images.json)
-TARGET="${TARGET:-dakota-nvidia}"
-
-# Derive variant name by stripping the -nvidia/-nvidia-open suffix
-VARIANT=$(echo "$TARGET" | sed 's/-nvidia-open$//;s/-nvidia$//')
 VARIANT_DIR="/tmp/src/${VARIANT}"
 
 # read_variant_config <key> <default> — trimmed contents of
@@ -614,7 +618,7 @@ mkdir -p /etc/xdg/autostart
 # at the /run/host path so the installer finds it.
 cat > /etc/xdg/autostart/tuna-installer.desktop << DTEOF
 [Desktop Entry]
-Name=Dakota Installer
+Name=${VARIANT_NAME} Installer
 Exec=flatpak run ${INSTALLER_ATSPI_ARGS[*]} --env=BOOTC_CUSTOM_RECIPE=/run/host/etc/bootc-installer/recipe.json ${INSTALLER_APP_ID}
 Icon=dakota
 Type=Application
@@ -627,8 +631,8 @@ DTEOF
 mkdir -p /usr/share/applications
 cat > /usr/share/applications/dakota-installer.desktop << DTEOF
 [Desktop Entry]
-Name=Dakota Installer
-Comment=Install Dakota to your computer
+Name=${VARIANT_NAME} Installer
+Comment=Install ${VARIANT_NAME} to your computer
 Exec=flatpak run ${INSTALLER_ATSPI_ARGS[*]} --env=BOOTC_CUSTOM_RECIPE=/run/host/etc/bootc-installer/recipe.json ${INSTALLER_APP_ID}
 Icon=dakota
 Type=Application
@@ -712,7 +716,7 @@ EOF
 # to it in a RUN step doesn't persist into the image layer.  Use tmpfiles.d to
 # create it at first boot instead.
 mkdir -p /usr/lib/tmpfiles.d
-echo 'f /etc/hostname 0644 - - - dakota-live' > /usr/lib/tmpfiles.d/live-hostname.conf
+echo "f /etc/hostname 0644 - - - ${VARIANT}-live" > /usr/lib/tmpfiles.d/live-hostname.conf
 
 # Composefs variants embed the payload as an unpacked containers-storage
 # graphroot (single-copy media: the store files dedup against the live root
