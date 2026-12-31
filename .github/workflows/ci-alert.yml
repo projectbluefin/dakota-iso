@@ -12,6 +12,8 @@ on:
       - "LUKS Install End-to-End Test"
       - "Test"
       - "Lint"
+      - "R2 download stats"
+      - "Graduation Check"
     types: [completed]
 
 permissions:
