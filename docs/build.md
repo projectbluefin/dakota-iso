@@ -493,6 +493,21 @@ the SHA-256 of both bundles; the script downloads `releases/download/<tag>/<file
 fails the build (deleting the file) when the digest differs. To move to a new upstream
 release run `scripts/bump-installer-bundle.sh [<tag>]` and commit the rewritten lock.
 
+### image-builder Go module pin (2026-12)
+
+`just build-image-builder` replaces `github.com/osbuild/images` with a fork. The
+replacement used the branch name `bootc-generic-iso-dev`, so a push to that branch
+changed the compiled code even though the `image-builder-cli` clone was pinned. It is
+now pinned to a Go pseudo-version, which names one commit. The shared pinned-fetches
+check has no rule for Go modules; `tests/test_image_builder_go_pins.py` guards it.
+
+To move the pin, resolve the branch, review the commits in between, then put the
+printed version in the `justfile`:
+
+```bash
+GOPROXY=direct go list -m github.com/ondrejbudai/images@bootc-generic-iso-dev
+```
+
 ### Installer layer cache busting (2026-06)
 
 The `COPY src/flatpaks` + `RUN install-flatpaks.sh` stage in the Containerfile is cached
