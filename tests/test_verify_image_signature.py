@@ -274,7 +274,10 @@ class TestScriptInvariants(unittest.TestCase):
         text = SCRIPT.read_text(encoding="utf-8")
         m = re.search(r'^COSIGN_VERSION="([^"]+)"$', text, re.M)
         self.assertIsNotNone(m, "COSIGN_VERSION not found")
-        self.assertRegex(m.group(1), r"^v3\.\d+\.\d+$")
+        version = re.fullmatch(r"v3\.(\d+)\.(\d+)", m.group(1))
+        self.assertIsNotNone(version, m.group(1))
+        # v3.1.5 bundles modules with published advisories that v3.1.7 clears (#653).
+        self.assertGreaterEqual(tuple(map(int, version.groups())), (1, 7))
         self.assertNotIn("matches the installer's", text)
 
         shas = {}

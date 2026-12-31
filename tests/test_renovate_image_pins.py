@@ -74,6 +74,18 @@ class RenovateImagePinsTest(unittest.TestCase):
                 self.assertEqual(manager["customType"], "regex")
                 self.assertEqual(manager["datasourceTemplate"], "docker")
 
+    def test_installer_build_tools_use_one_fedora_release(self):
+        """Renovate updates a digest but skips to the newest major, a Rawhide tag
+        included (#418), so a tool left behind stays on its old release after
+        that release stops getting security updates."""
+        releases = {}
+        for path in ("image-installer/Containerfile", "image-installer/build-erofs-medium.sh"):
+            text = (REPO / path).read_text()
+            found = re.findall(r"registry\.fedoraproject\.org/fedora:(\d+)@sha256:", text)
+            self.assertTrue(found, f"no Fedora image found in {path}")
+            releases[path] = set(found)
+        self.assertEqual(len(set().union(*releases.values())), 1, releases)
+
 
 if __name__ == "__main__":
     unittest.main()

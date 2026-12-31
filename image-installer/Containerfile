@@ -1,5 +1,5 @@
 ARG SOURCE_IMAGE
-ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:43@sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51
+ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:44@sha256:e1afb06c0420343a45578049df3082360d0b1ca5e31f320d4bef3a4697f76aca
 ARG GNOME_BUILDER_IMAGE=registry.fedoraproject.org/fedora:44@sha256:e1afb06c0420343a45578049df3082360d0b1ca5e31f320d4bef3a4697f76aca
 
 FROM ${BUILDER_IMAGE} AS sysinstall
