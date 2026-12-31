@@ -180,7 +180,7 @@ CI uploads latest objects only:
 Named releases are manual snapshots copied from latest after the CI gate passes.
 `promote-release.yml` copies the signed `-CHECKSUM` byte-for-byte together with its
 `.sigstore.json` bundle (and `.sig`/`.pem` when present), then runs `cosign verify-blob`
-on what landed, so a named release verifies with the same
+on what landed and hashes the promoted ISO against it, so a named release verifies with the same
 [procedure](ci.md#verifying-a-downloaded-iso) as `latest`. The signed checksum names
 the `latest` object; a separate, unsigned `<name>.iso-SHA256SUMS` carries the same hash
 with the promoted filename for `sha256sum -c`.
@@ -428,11 +428,12 @@ Key invariants codified in the workflow:
    `sha256sum -c` line goes into a separate unsigned `-SHA256SUMS` file.
 3. **Source presence and size parity**: `.iso`, `-CHECKSUM` and `-CHECKSUM.sigstore.json` must exist at the source,
    and byte sizes are validated after copying to ensure no partial promotion occurs.
-4. **Publish race (known gap, not yet enforced)**: `build-iso.yml` rewrites
-   `*-live-latest.iso` daily and the ISO and checksum copies are not atomic. A publish
-   landing between them promotes a mixed pair that current verification cannot detect,
-   because it compares the two checksum files rather than hashing the promoted ISO.
-   Until that is fixed, dispatch promotions well clear of the daily build window.
+4. **Publish race (detected, not prevented)**: `build-iso.yml` and `build-iso-utah.yml`
+   replace `*-live-latest.iso` and then its checksum, and the promotion copies are not
+   atomic, so a publish landing meanwhile can promote a mixed pair. The verify step
+   streams the promoted ISO from R2, hashes it, and fails the run if it does not match
+   the signed checksum. The mismatched objects are already public at that point: once
+   the publish has finished, re-run the promotion with `overwrite=true` to replace them.
 
 ### A dispatch runs the branch's workflow code, not main's (2026-11-25)
 

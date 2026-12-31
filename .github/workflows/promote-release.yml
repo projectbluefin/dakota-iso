@@ -121,9 +121,10 @@ jobs:
             exit 1
           fi
 
-          # ISO, checksum and signature are copied in the same step so they can
-          # never drift apart. The signed checksum is copied byte-for-byte: any
-          # rewrite would invalidate its signature.
+          # These copies are not atomic, so a build publishing meanwhile can mix
+          # old and new objects; "Verify promoted pair" detects that. The signed
+          # checksum is copied byte-for-byte: any rewrite would invalidate its
+          # signature.
           for f in "${REQUIRED[@]}" "${OPTIONAL[@]}"; do
             exists "${f}" || continue
             rclone copyto --log-level INFO --s3-no-check-bucket \
@@ -161,10 +162,12 @@ jobs:
             --certificate-identity-regexp "^https://github\\.com/projectbluefin/dakota-iso/\\.github/workflows/${SIGNER_RE}@refs/heads/main\$" \
             /tmp/promoted-CHECKSUM
 
-          SRC_SUM="$(rclone cat "R2:testing/${SRC}-CHECKSUM" | awk '{print $1}')"
-          DST_SUM="$(rclone cat "R2:testing/${DST}-CHECKSUM" | awk '{print $1}')"
-          if [[ "${SRC_SUM}" != "${DST_SUM}" ]]; then
-            echo "::error::checksum mismatch between ${SRC} and ${DST}"
+          # Hash the promoted ISO itself: a build publishing during the copy can
+          # leave an ISO that does not belong to the signed checksum.
+          SIGNED_SUM="$(awk '{print $1}' /tmp/promoted-CHECKSUM)"
+          DST_SUM="$(rclone cat "R2:testing/${DST}" | sha256sum | awk '{print $1}')"
+          if [[ "${SIGNED_SUM}" != "${DST_SUM}" ]]; then
+            echo "::error::${DST} does not match its signed checksum; re-run with overwrite=true"
             exit 1
           fi
 
