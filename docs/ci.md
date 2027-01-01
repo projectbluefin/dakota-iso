@@ -590,9 +590,8 @@ to `mode: fail` once the findings are cleared or allowlisted.
 
 The `zizmor` job (`Audit GitHub Actions`) runs [zizmor](https://docs.zizmor.sh/audits/)
 on the repository with `--offline --min-severity=medium --min-confidence=medium`. The job
-fails on a finding, but it is not a required check yet
-([#650](https://github.com/projectbluefin/dakota-iso/issues/650) tracks that). It catches,
-among other things:
+fails on a finding, and it is a required check on `main`, so a finding blocks the merge.
+It catches, among other things:
 
 - broad token rights: no `permissions:` block at either level, `read-all`, `write-all`, or
   most write rights set at the top of a multi-job workflow and inherited by a job;
