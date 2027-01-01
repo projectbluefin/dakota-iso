@@ -113,7 +113,7 @@ finally:
 PY
     root_dev="/dev/mapper/${mapper}"
     tpm2=0
-    cryptsetup luksDump "${root_part}" | grep -q 'systemd-tpm2' && tpm2=1
+    grep -q 'systemd-tpm2' < <(cryptsetup luksDump "${root_part}") && tpm2=1
     log "root is LUKS2 ${luks_uuid} (TPM2 token: ${tpm2})"
 else
     # "Encrypt Disk" was off: the root is the medium's btrfs, copied as is.
