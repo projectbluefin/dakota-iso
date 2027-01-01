@@ -6,6 +6,7 @@ byte-identical, or users cannot verify it. These tests run the real ``run``
 blocks against a fake R2 bucket (a directory) through stub ``rclone``/``cosign``.
 """
 
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -15,7 +16,7 @@ import yaml
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/promote-release.yml"
 SRC = "dakota-live-latest.iso"
 DST = "dakota-live-alpha6.iso"
-SUM = "a" * 64
+SUM = hashlib.sha256(b"iso").hexdigest()
 
 RCLONE = r"""#!/usr/bin/env bash
 set -euo pipefail
@@ -96,3 +97,14 @@ def test_promotion_refuses_unsigned_source(tmp_path):
     assert r.returncode != 0
     assert "sigstore.json not found" in r.stdout + r.stderr
     assert not (b / DST).exists()
+
+
+def test_promotion_rejects_iso_that_differs_from_signed_checksum(tmp_path):
+    b = _bucket(tmp_path)
+    r = _run(tmp_path, "Promote objects on R2", b)
+    assert r.returncode == 0, r.stderr
+    (b / DST).write_bytes(b"old")  # same size, different bytes
+    r = _run(tmp_path, "Verify promoted pair", b)
+    assert r.returncode != 0
+    assert "does not match its signed checksum" in r.stdout + r.stderr
+    assert not (b / f"{DST}-SHA256SUMS").exists()
