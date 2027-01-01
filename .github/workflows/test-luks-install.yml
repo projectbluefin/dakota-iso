@@ -165,7 +165,6 @@ jobs:
       - name: Convert and publish screenshots
         if: always()
         continue-on-error: true
-        id: screenshots
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -189,11 +188,9 @@ jobs:
             "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" \
             ci-screenshots "$run_dir" "$leg_dir" "$shots"
 
-          for pair in live-boot:live_url plymouth:plymouth_url final-boot:final_url; do
-            label=${pair%%:*}
+          for label in live-boot plymouth final-boot; do
             [[ -f "${shots}/${label}.png" ]] || continue
             url="https://raw.githubusercontent.com/${REPO}/ci-screenshots/${leg_dir}/${label}.png"
-            echo "${pair#*:}=${url}" >> "$GITHUB_OUTPUT"
             echo "Published ${label} → ${url}"
           done
 

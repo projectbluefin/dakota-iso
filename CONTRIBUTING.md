@@ -41,7 +41,7 @@ gh pr create --repo projectbluefin/dakota-iso --base main
 ## CI
 
 These workflows run on PRs:
-- `lint.yml` — ShellCheck and the pinned-fetches check
+- `lint.yml`: ShellCheck, the pinned-fetches check and the workflow audit (zizmor)
 - `test.yml` — Python unit tests (`pytest tests/`)
 - `smoke-test.yml` — minimal smoke test
 - `test-plain-install.yml` — reports the `Plain E2E gate` check; the plain install E2E itself runs in the merge queue

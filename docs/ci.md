@@ -48,7 +48,7 @@ gh workflow run build-iso.yml --ref main
 | Btrfs seed fs-verity qualification | `btrfs-seed-verity.yml` | `workflow_dispatch` only (`image_ref`, default `dakota:testing`) — non-publishing gate 1 of #395 |
 | Prototype raw medium boot | `test-raw-installer.yml` | Installer-input PRs to main, `workflow_dispatch` — non-publishing boot smoke; serial log only |
 | Experimental gnome-setup EROFS E2E | `test-gnome-setup-erofs.yml` | Installer-input PRs to main, `workflow_dispatch` — non-publishing scripted + GUI install E2E; logs/screenshots only |
-| ShellCheck Lint + Pinned fetches | `lint.yml` | PRs to main, push to main |
+| ShellCheck Lint + Pinned fetches + Workflow audit | `lint.yml` | PRs to main, push to main |
 | Python Unit Tests | `test.yml` | PRs to main, push to main |
 | R2 Download Stats | `r2-download-stats.yml` | Daily 06:00 UTC, `workflow_dispatch` — counts public ISO downloads from R2 Data Access Logs; reads the `CF_OBSERVABILITY_TOKEN` secret from the `r2-observability` environment |
 | Re-run E2E infra failures | `rerun-e2e-infra-failures.yml` | `workflow_run` of the four E2E lanes (Dakota build, Utah build, LUKS, Plain); `workflow_dispatch` with `run_id` classifies only |
@@ -566,7 +566,7 @@ All workflow files go in `.github/workflows/`. Before adding:
   acceptance workflow is the explicit exception because it detects installer
   regressions before the stable bundle is published.
 
-## lint.yml — ShellCheck and pinned fetches
+## lint.yml: ShellCheck, pinned fetches and workflow audit
 
 Runs ShellCheck on every `.sh` file in the repository. Severity threshold is `warning`
 (style/info is ignored). Uses `ludeeus/action-shellcheck@2.0.0`.
@@ -587,6 +587,22 @@ as narrow as possible.
 The job runs in `mode: warn` (findings are reported, never blocking) pending the
 [#294](https://github.com/projectbluefin/dakota-iso/issues/294) follow-up that flips it
 to `mode: fail` once the findings are cleared or allowlisted.
+
+The `zizmor` job (`Audit GitHub Actions`) runs [zizmor](https://docs.zizmor.sh/audits/)
+on the repository with `--offline --min-severity=medium --min-confidence=medium`. The job
+fails on a finding, but it is not a required check yet
+([#650](https://github.com/projectbluefin/dakota-iso/issues/650) tracks that). It catches,
+among other things:
+
+- broad token rights: no `permissions:` block at either level, `read-all`, `write-all`, or
+  most write rights set at the top of a multi-job workflow and inherited by a job;
+- `secrets: inherit` on a reusable workflow call;
+- expressions it rates as risky inside a shell command, such as text an outsider controls.
+
+It does not report unused rights listed in a job's own `permissions:` block, so review
+those by hand. It also does not report every expression in a shell command (step outputs,
+for example, pass). Accept a finding only with an inline `# zizmor: ignore[rule]` and a
+comment that says why.
 
 The E2E workflows (`test-luks-install.yml`, `test-plain-install.yml`) do not clone or
 pin fisherman. They build a debug ISO for each `installer_channel` matrix leg and run the
