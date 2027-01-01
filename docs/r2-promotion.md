@@ -287,8 +287,11 @@ gh secret set CF_OBSERVABILITY_TOKEN             --env r2-observability  --repo 
 #    repository-scoped copies. This is the step that closes #404. Until it,
 #    those copies are live credentials that any branch's workflow receives
 #    when it does not declare an environment.
-gh workflow run build-iso.yml --ref main
-#    let the run finish and check the upload step succeeded (the
+#    Publish with an active r2-production workflow from main. Do not enable or
+#    dispatch build-iso.yml, which is disabled manually on purpose (#623).
+#    Confirm with a maintainer before running a live upload such as
+#    publish-utah-installer.yml.
+#    Let the run finish and check the upload step succeeded (the
 #    r2-production environment lists the deployment), then:
 gh secret delete RCLONE_CONFIG_R2_ACCESS_KEY_ID     --repo projectbluefin/dakota-iso
 gh secret delete RCLONE_CONFIG_R2_SECRET_ACCESS_KEY --repo projectbluefin/dakota-iso

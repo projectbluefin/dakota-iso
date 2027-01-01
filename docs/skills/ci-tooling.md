@@ -83,6 +83,15 @@ Slots beyond 3 are pruned by the `Delete backup slots beyond 3` step.
 `| \`dakota\` |` row with current ISO size, publish date, and CI run link. It then
 git-commits and pushes to `main`. This step requires `contents: write` permission on the job.
 
+**Warning: switching the workflow back on would damage the Variants table.** The only
+`| \`dakota\` |` row in `README.md` is now in the five-column Variants table
+(Variant, Base image, Bootloader, Composefs, State). The step replaces that row with a
+seven-column download row. The table would then show the ISO download link under Base image,
+the checksum under Bootloader, the ISO size under Composefs and the publish date under State.
+The run link and backup links would not be displayed. This happens after a run that uploads
+and passes its tests, if the push to `main` is accepted. Fix or remove the step before
+the workflow is enabled again.
+
 **Branch Protection Note (July 2026):** The README refresh is advisory because
 `main` may reject direct pushes from the workflow with `protected branch hook declined`.
 The step emits a warning and remains non-blocking, so **the ISO stays successfully
