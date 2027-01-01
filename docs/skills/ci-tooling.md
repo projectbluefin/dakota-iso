@@ -407,3 +407,13 @@ After the build finishes and artifacts are verified at `https://projectbluefin.d
 
 - **What failed (#517):** `utah-image-installer.yml` picked `--candidate` from `skopeo list-tags` (`grep '^testing-[0-9]{8}-' | sort -r | head -8`). Because `Build Utah` pushes `testing-YYYYMMDD-<sha>` tags before `Post-Testing E2E` runs (and `<sha>` is non-chronological hex within a day), testing `utah:stable` selected a newer, unpromoted `testing-20261208-*` build where `BudsLink.preinstall` had been removed (`projectbluefin/utah#1951`, `#1955`). On `bootc switch`, `flatpak-preinstall.service` uninstalled `io.github.maniacx.BudsLink`, failing `raw_e2e.py`'s `after bootc switch` Flatpak check.
 - **Rule:** Always resolve `--candidate` through `scripts/resolve-utah-candidate.py`, which filters to digests with green `e2e/post-testing/<image>` and `e2e/testsuite/<image>` commit statuses on `projectbluefin/utah`, enforces OCI `.created < baseline_created`, and verifies cosign signatures with `scripts/verify-image-signature.sh`. Do not modify files under `image-installer/utah/` outside a mirror resync from `projectbluefin/utah`.
+
+### Scheduled reports need explicit alert coverage (2026-12-31)
+
+The CI alert workflow subscribes to completed runs by workflow name. The daily
+download count and weekly install-check report were missing from that list, so
+a failed scheduled run could pass without an alert. When adding or renaming a
+scheduled report that needs failure alerts, update the subscription in
+`.github/workflows/ci-alert.yml` and the coverage in
+`tests/test_ci_alert_publishers.py`. A successful scheduled run on `main`
+closes the existing alert.
