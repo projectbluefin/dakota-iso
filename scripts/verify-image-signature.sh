@@ -81,11 +81,11 @@ command -v jq >/dev/null 2>&1 || {
 # (Renovate does not update this fallback alongside the workflow action); the
 # SHA-256 checksums come from sigstore/cosign releases so a tampered asset is
 # refused.
-COSIGN_VERSION="v3.1.5"
+COSIGN_VERSION="v3.1.7"
 if ! command -v cosign >/dev/null 2>&1; then
     case "$(uname -m)" in
-        x86_64)  cosign_arch=amd64; cosign_sha=912502def4baf810eaf36b210a4f51e1da214f9f6d664e2a9a2154cfc67ee0d6 ;;
-        aarch64) cosign_arch=arm64; cosign_sha=516893301e9ec0f2594edfcf8f943ec3b3ba96f3aad2b507eff2b71e644e5fca ;;
+        x86_64)  cosign_arch=amd64; cosign_sha=51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe ;;
+        aarch64) cosign_arch=arm64; cosign_sha=c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977 ;;
         *)
             echo "ERROR: cosign not found and no pinned fallback for arch '$(uname -m)' — install cosign" >&2
             exit 1
@@ -105,11 +105,19 @@ if ! command -v cosign >/dev/null 2>&1; then
 fi
 
 echo "==> Verifying cosign signature: ${ref} (signed from ${signing_repo})" >&2
-verified=$(cosign verify "${ref}" \
-    --certificate-oidc-issuer="${OIDC_ISSUER}" \
-    --certificate-identity-regexp="${IDENTITY_REGEXP}" \
-    --certificate-github-workflow-repository="${signing_repo}" \
-    --output json)
+# Dakota, Utah and Bluefin carry a legacy .sig signature, which cosign v3.1.7
+# reads only with --new-bundle-format=false. Bluefin LTS :stable carries only a
+# new-format signature, which that flag hides. Try both; the identity checks are
+# the same either way.
+verify_args=(
+    "${ref}"
+    --certificate-oidc-issuer="${OIDC_ISSUER}"
+    --certificate-identity-regexp="${IDENTITY_REGEXP}"
+    --certificate-github-workflow-repository="${signing_repo}"
+    --output json
+)
+verified=$(cosign verify "${verify_args[@]}" --new-bundle-format=false) ||
+    verified=$(cosign verify "${verify_args[@]}")
 
 digest=$(jq -r '.[0].critical.image["docker-manifest-digest"]' <<<"$verified")
 if [[ -z "$digest" || "$digest" == "null" ]]; then

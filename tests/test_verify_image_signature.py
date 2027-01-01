@@ -49,6 +49,7 @@ class VerifyImageSignatureHarness(unittest.TestCase):
         self._stub("cosign", """
             echo "cosign $*" >>"$STUB_CALLS"
             [[ -n "${STUB_COSIGN_FAIL:-}" ]] && { echo "Error: no matching signatures" >&2; exit 1; }
+            [[ -n "${STUB_NO_LEGACY_SIG:-}" && "$*" == *--new-bundle-format=false* ]] && { echo "Error: no signatures found" >&2; exit 1; }
             printf '[{"critical":{"image":{"docker-manifest-digest":"%s"}}}]\\n' "${STUB_DIGEST}"
         """)
         self._stub("curl", 'echo "curl $*" >>"$STUB_CALLS"; exit 1\n')
@@ -120,6 +121,15 @@ class TestSigningRepositoryPin(VerifyImageSignatureHarness):
                     "https://token.actions.githubusercontent.com",
                 )
                 self.assertTrue(calls[0].startswith(f"verify {ref} "), calls[0])
+                # cosign >= 3.1.7 rejects our images' signatures without this.
+                self.assertEqual(self.cosign_flag(calls[0], "--new-bundle-format"), "false")
+
+    def test_new_format_only_signature_is_checked_with_the_same_identity(self):
+        # Bluefin LTS :stable has no legacy .sig signature.
+        result = self.run_script("ghcr.io/projectbluefin/bluefin-lts:stable", STUB_NO_LEGACY_SIG="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        legacy, default = self.cosign_calls()
+        self.assertEqual(legacy.replace(" --new-bundle-format=false", ""), default)
 
     def test_identity_regexp_requires_a_workflow_identity_in_the_organisation(self):
         self.assertEqual(self.run_script("ghcr.io/projectbluefin/utah:testing").returncode, 0)
@@ -274,7 +284,11 @@ class TestScriptInvariants(unittest.TestCase):
         text = SCRIPT.read_text(encoding="utf-8")
         m = re.search(r'^COSIGN_VERSION="([^"]+)"$', text, re.M)
         self.assertIsNotNone(m, "COSIGN_VERSION not found")
-        self.assertRegex(m.group(1), r"^v3\.\d+\.\d+$")
+        version_match = re.fullmatch(r"v(3)\.(\d+)\.(\d+)", m.group(1))
+        self.assertIsNotNone(version_match, f"expected cosign v3.x.y, got {m.group(1)!r}")
+        version_tuple = tuple(int(part) for part in version_match.groups())
+        # v3.1.7 clears GO-2026-6974, GO-2026-6865, and GO-2026-6225 (#653).
+        self.assertGreaterEqual(version_tuple, (3, 1, 7), f"cosign fallback {m.group(1)} is older than v3.1.7")
         self.assertNotIn("matches the installer's", text)
 
         shas = {}
