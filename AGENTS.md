@@ -10,7 +10,8 @@ embedded OCI store lets the installer deploy to non-NVIDIA hardware without a ne
 
 Home repo: [projectbluefin/dakota-iso](https://github.com/projectbluefin/dakota-iso)
 
-**Scope: dakota and utah.** Bluefin and Bluefin LTS HWE are retired (#228).
+**Scope: dakota (legacy ISO — publishing moved) and utah.** Bluefin and Bluefin LTS HWE are retired (#228).
+`build-iso.yml` (Dakota) is switched off on purpose (#623) — do not enable or run it without maintainer approval. Dakota ISOs are now built and published from [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) ([`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso), [`bluefin-testing-x86_64.iso`](https://projectbluefin.dev/bluefin-testing-x86_64.iso)).
 `build-iso-utah.yml` builds and publishes Utah live ISOs from `utah:stable` via manual dispatch only.
 `publish-utah-installer.yml` publishes the Utah installer media monthly (05:00 UTC on the 8th) and via manual dispatch.
 The bluefin and bluefin-lts-hwe code, docs and size invariants are retained for revival,
@@ -324,7 +325,7 @@ Stop and request human input at these four gates. Never guess past them.
 | **CI trigger on release branch** | Triggering a CI build that will upload to R2 — confirm with user first |
 | **Merge** | PR ready for final review — always requires human `lgtm` |
 
-⛔ **Never use `rclone copyto` to manually overwrite `dakota-live-latest.iso` on R2.** The `latest` pointer is the production artifact users download. Only CI may write to it — after the E2E gate passes. Manual uploads bypass the gate and ship broken ISOs. See [#85](https://github.com/projectbluefin/dakota-iso/issues/85).
+⛔ **Never use `rclone copyto` to manually overwrite `*-latest.iso` pointers (including legacy `dakota-live-latest.iso`) on R2.** Only CI may write to a `latest` pointer — after the E2E gate passes. Manual uploads bypass the gate and ship broken ISOs. See [#85](https://github.com/projectbluefin/dakota-iso/issues/85). (Note: `build-iso.yml` is switched off on purpose, #623; current Dakota downloads are published as [`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso) by `projectbluefin/dakota`.)
 
 See [`docs/skills/human-gates.md`](docs/skills/human-gates.md) for full evidence requirements.
 

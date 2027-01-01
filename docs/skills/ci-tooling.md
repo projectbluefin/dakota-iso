@@ -61,7 +61,7 @@ Slots beyond 3 are pruned by the `Delete backup slots beyond 3` step.
 
 | Workflow | Variants (matrix iso_name) |
 |---|---|
-| `build-iso.yml` | `dakota` (single job, no matrix) |
+| `build-iso.yml` | `dakota` (single job, no matrix — **disabled manually, #623**; Dakota ISO publishing moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) / `bluefin-stable-x86_64.iso`) |
 | `build-iso-utah.yml` | `utah-live` |
 
 **`stable-live` and `lts-live` do not exist.** They were removed in June 2026.
@@ -75,7 +75,9 @@ Slots beyond 3 are pruned by the `Delete backup slots beyond 3` step.
 4. Commit variant files and matrix update in the same PR
 5. Build with `just debug=1 iso-sd-boot <variant>` locally before CI
 
-### README auto-refresh (dakota only)
+### README auto-refresh (dakota only — legacy, workflow disabled)
+
+> `build-iso.yml` is disabled manually on purpose (#623) and `README.md` no longer advertises `dakota-live-latest.iso` as the current download (it points to [`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso) from [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota)). The notes below document the existing step in `.github/workflows/build-iso.yml` as long as that workflow file remains in the repo.
 
 `build-iso.yml` includes a "Refresh README dakota table" step that rewrites the
 `| \`dakota\` |` row with current ISO size, publish date, and CI run link. It then
@@ -264,6 +266,8 @@ created, so the ENOSPC fix shipped as `v3.0.16`.
 ---
 
 ## The README download table cannot self-refresh (2026-08-01)
+
+*(Superseded 2027-01-01 / #623: `build-iso.yml` is disabled manually on purpose and the stale `dakota-live-latest.iso` download table was removed from `README.md` in favor of linking to [`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso) from [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota).)*
 
 `build-iso.yml`'s *Refresh README dakota table* step ends with
 

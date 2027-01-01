@@ -1330,30 +1330,48 @@ class TestReleaseSafetyInvariants(unittest.TestCase):
                     f"{workflow.name} must publish the new ISO and its signed checksum to latest after rotation: {calls}",
                 )
 
-    def test_readme_download_table_has_last_three_builds_links(self):
-        """README top download table must expose latest + last 3 dakota backups."""
+    def test_readme_points_to_current_dakota_download(self):
+        """README must point Dakota downloads to projectbluefin/dakota, not a daily build here (#623)."""
         content = README.read_text()
-        top_table_section = content.split("\n## Variants", 1)[0]
+        top_section = content.split("\n## Variants", 1)[0]
         self.assertIn(
-            "| Variant | Download | Checksum | Size | Published (UTC) | Validation | Last 3 builds |",
-            top_table_section,
-            "README download table header must include a 'Last 3 builds' column.",
+            "https://projectbluefin.dev/bluefin-stable-x86_64.iso",
+            top_section,
+            "README top section must link to the current Dakota stable ISO.",
         )
-        dakota_rows = [ln for ln in top_table_section.splitlines() if ln.startswith("| `dakota` |")]
-        self.assertEqual(
-            len(dakota_rows), 1,
-            "README must contain exactly one dakota row in the top download table.",
+        self.assertIn(
+            "https://github.com/projectbluefin/dakota",
+            top_section,
+            "README top section must link to projectbluefin/dakota.",
         )
-        dakota_row = dakota_rows[0]
-        for backup_name in (
-            "dakota-live-backup-1.iso",
-            "dakota-live-backup-2.iso",
-            "dakota-live-backup-3.iso",
+        self.assertNotIn(
+            "https://projectbluefin.dev/dakota-live-latest.iso",
+            top_section,
+            "README top section must not advertise legacy dakota-live-latest.iso as the current download.",
+        )
+        self.assertNotIn(
+            "built, tested, and published daily",
+            content.lower(),
+            "README must not claim the Dakota ISO here is built, tested, and published daily.",
+        )
+
+    def test_docs_do_not_promise_daily_dakota_build_here(self):
+        """Key docs must not promise a daily Dakota publish from this repository (#623)."""
+        for rel in (
+            "README.md",
+            "CONTRIBUTING.md",
+            ".github/copilot-instructions.md",
         ):
-            self.assertIn(
-                backup_name,
-                dakota_row,
-                f"Dakota row must link backup slot {backup_name}.",
+            text = (REPO / rel).read_text().lower()
+            self.assertNotIn(
+                "published daily",
+                text,
+                f"{rel} must not claim the Dakota ISO here is published daily.",
+            )
+            self.assertNotIn(
+                "daily at 03:00 utc",
+                text,
+                f"{rel} must not claim Dakota runs daily at 03:00 UTC here.",
             )
 
     def test_readme_bluefin_rows_link_last_three_builds(self):

@@ -4,7 +4,7 @@ How the Dakota ISO build target works.
 
 ## Scope: dakota and utah
 
-This repo ships the Dakota and Utah ISOs. The `bluefin` and `bluefin-lts-hwe` ISO builds are
+This repo still builds and publishes the Utah installer (`publish-utah-installer.yml` monthly and `build-iso-utah.yml` on demand). Dakota ISO publishing moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) ([`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso)), and `build-iso.yml` here is switched off on purpose (#623). The `bluefin` and `bluefin-lts-hwe` ISO builds are
 retired (#228): their matrix entries in `build-iso-utah.yml` (renamed from `build-iso-bluefin.yml`)
 are commented out and they are not promotable. Scripts and `live/src/<variant>/` config are kept so a variant can be revived.
 
@@ -13,7 +13,7 @@ are commented out and they are not promotable. Scripts and `live/src/<variant>/`
 | `test-luks-install.yml` matrix | `variant: [dakota]`; `stable` / `lts` kept as a comment |
 | `test-plain-install.yml` matrix | `variant: [dakota]`; `stable` / `lts` kept as a comment |
 | `build-iso-utah.yml` | **active**, `workflow_dispatch` only (monthly schedule retired — the monthly Utah publish moved to `publish-utah-installer.yml`, 8th 05:00 UTC); matrix builds `utah` — `bluefin` / `bluefin-lts-hwe` entries retired as comments |
-| `build-iso.yml` (dakota) | active |
+| `build-iso.yml` (dakota) | **disabled manually** (#623) — kept off on purpose; Dakota ISO publishing moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) ([`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso)) |
 | Required on `main` (ruleset `main — review policy`) | 1 approving review; status check `ShellCheck` |
 
 Retired bluefin builds stay off because their matrix entries are commented out, not because
@@ -36,7 +36,7 @@ The `stable` and `lts` legs were red at the time of the change — `sshpass` got
 
 | Variant | Live env image | Payload (offline store) | Bootloader | Composefs | Filesystem | State |
 |---|---|---|---|---|---|---|
-| `dakota` | `projectbluefin/dakota-nvidia:stable` | same | systemd-boot | yes | btrfs | active |
+| `dakota` | `projectbluefin/dakota-nvidia:stable` | same | systemd-boot | yes | btrfs | publishing moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) (`build-iso.yml` disabled manually, #623; E2E workflows still test this target) |
 | `utah` | `projectbluefin/utah:stable` | same | grub2 (live ESP systemd-boot, Secure Boot off) | no | btrfs | active (`workflow_dispatch` only; monthly publish moved to `publish-utah-installer.yml`, 8th 05:00 UTC) |
 | `bluefin` | `projectbluefin/bluefin-nvidia:stable` | same | grub2 | no | btrfs | retired |
 | `bluefin-lts-hwe` | `projectbluefin/bluefin-lts-hwe-nvidia:stable` | same | grub2 | no | btrfs | retired |

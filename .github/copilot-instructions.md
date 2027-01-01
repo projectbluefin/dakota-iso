@@ -1,7 +1,7 @@
 # dakota-iso — Copilot Instructions
 
 > This repo builds the bootable UEFI live ISO from projectbluefin images (GNOME OS / bootc / composefs).
-> Active variants: `dakota` (NVIDIA-unified, daily at 03:00 UTC) and `utah` (`build-iso-utah.yml`, manual dispatch only; monthly publication is handled by `publish-utah-installer.yml` at 05:00 UTC on the 8th).
+> Publishing status: `dakota` ISO publishing moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) ([`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso)) and `build-iso.yml` here is switched off on purpose (#623 — do not enable or run it). Active publisher here: `utah` (`build-iso-utah.yml`, manual dispatch only; monthly publication is handled by `publish-utah-installer.yml` at 05:00 UTC on the 8th).
 > `bluefin` and `bluefin-lts-hwe` are **retired** (#228) — matrix entries disabled. Do not re-add them to CI matrices; see [`docs/variants.md`](../docs/variants.md).
 
 ## Fast path
