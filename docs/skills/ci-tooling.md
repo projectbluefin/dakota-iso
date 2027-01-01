@@ -401,13 +401,6 @@ After the build finishes and artifacts are verified at `https://projectbluefin.d
 
 ---
 
-## Cosign v3.1.6+ rejects attestation bundles during `cosign verify` (2027-01-01)
-
-- **What failed (#653, #654):** Updating the self-install fallback in `scripts/verify-image-signature.sh` from cosign `v3.1.5` to `v3.1.7` broke Plain Install E2E (`test-plain-install.yml`, which relies on the fallback because it does not run `sigstore/cosign-installer`) with `no matching signatures exist`. Starting in cosign `v3.1.6` (`sigstore/cosign#5253`), default new-bundle-format `cosign verify` rejects build-provenance attestations and does not fall back to legacy `.sig` tags. Dakota, Utah, and Bluefin images currently publish a legacy `.sig` signature alongside a new-format attestation, whereas Bluefin LTS `:stable` publishes only a new-format signature bundle (`https://sigstore.dev/cosign/sign/v1`) and no `.sig` tag.
-- **Rule:** Keep `scripts/verify-image-signature.sh` trying `cosign verify` with `--new-bundle-format=false` first and falling back to the default new-bundle format with the exact same `--certificate-oidc-issuer`, `--certificate-identity-regexp`, and `--certificate-github-workflow-repository` pins. Unit tests stub `cosign`, so whenever bumping `COSIGN_VERSION` (and its amd64/arm64 SHA-256 checksums), run the real script against live images from both legacy-signed families (`dakota-nvidia:stable`, `utah:stable`, `bluefin:stable`) and new-bundle-only families (`bluefin-lts:stable`), plus a wrong-repository negative check. Drop the `--new-bundle-format=false` attempt only after all image repositories publish new-format signatures.
-
----
-
 ## Utah installer E2E switch candidate must be an older, E2E-promoted digest (2026-12-08)
 
 `publish-utah-installer.yml` resolves `ghcr.io/projectbluefin/utah:stable` and calls `.github/workflows/utah-image-installer.yml`, which runs `image-installer/utah/iso/raw/raw_e2e.py` through `bootc switch --candidate` and `bootc rollback`.
