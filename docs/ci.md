@@ -427,8 +427,8 @@ When a new image is ready to publish:
 ## test-luks-install.yml
 
 **Matrix:** `installer_channel: [dev, stable]` (fail-fast: false)
-**Timeout:** 90 minutes
-**Triggers:** PRs to main, weekly schedule, `workflow_dispatch`
+**Timeout:** 120 minutes
+**Triggers:** push to main (docs ignored), weekly schedule, `workflow_dispatch`
 
 ### Pipeline steps
 
@@ -441,7 +441,7 @@ When a new image is ready to publish:
 7. Patch BLS entries for dual console (`console=tty0 console=ttyS0`)
 8. Boot installed disk, send LUKS passphrase via QEMU monitor
 9. Verify boot success via serial log
-10. Publish screenshots to the `ci-screenshots` branch + post PR comment
+10. Publish screenshots to the `ci-screenshots` branch
 
 ### Configure podman storage script
 
@@ -454,8 +454,8 @@ driver based on the host filesystem:
 
 ### Screenshots
 
-LUKS test screenshots are published to the `ci-screenshots` branch and linked in PR
-comments. Key screenshots:
+LUKS test screenshots are published to the `ci-screenshots` branch; the job log prints
+their URLs. Key screenshots:
 - Live boot (after `DAKOTA_LIVE_READY`)
 - Plymouth LUKS passphrase prompt
 - Final boot (after passphrase unlock)
