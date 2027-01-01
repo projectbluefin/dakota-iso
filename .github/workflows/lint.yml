@@ -32,9 +32,15 @@ jobs:
     with:
       mode: warn
 
-  # Shared workflow-safety gate (projectbluefin/actions#674): fail a change
-  # that gives a job rights it does not use, passes on every secret, or pastes
-  # an expression into a shell command. Accept a finding only with an inline
+  # Shared workflow-safety check (projectbluefin/actions#674), run offline and
+  # limited to findings of medium or higher severity and confidence. It fails on
+  # broad token rights (no `permissions:` block at either level, `read-all`,
+  # `write-all`, or most write rights set at the top of a multi-job workflow and
+  # inherited by a job), on `secrets: inherit`, and on expressions it rates as
+  # risky inside a shell command, such as text an outsider controls. It does not
+  # report unused rights listed on a single job, so a person still has to check
+  # those. Nor does it report every expression in a shell command (step outputs,
+  # for example, pass). Accept a finding only with an inline
   # `# zizmor: ignore[rule]` and a comment that says why.
   zizmor:
     name: Audit GitHub Actions
