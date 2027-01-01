@@ -43,7 +43,8 @@ gh workflow run build-iso.yml --ref main
 | Utah Installer Publish | `publish-utah-installer.yml` | Monthly 8th 05:00 UTC, `workflow_dispatch` (`skip_upload`, `iso`) — publishes the gnome-setup medium (raw.xz + hybrid ISO) that replaces the fisherman live ISO; signs `utah-installer-latest.raw.xz` and `.iso` and reads the R2 credentials from the `r2-production` environment |
 | LUKS E2E Test | `test-luks-install.yml` | Push to main (docs ignored), weekly Mon 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
 | Plain Install E2E | `test-plain-install.yml` | Push to main (docs ignored), merge queue (stable leg only), PRs (the `Plain E2E gate` check only), weekly Tue 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
-| GUI Installer E2E | `scheduled-gui-installer.yml` | Weekly Wed 04:00 UTC, `workflow_dispatch` |
+| GUI Installer E2E | `scheduled-gui-installer.yml` | `workflow_dispatch` only (weekly schedule paused, #119) |
+| Graduation Check | `graduation-check.yml` | Weekly Mon 07:00 UTC, `workflow_dispatch` — reports which post-install checks are ready to become strict; opens or refreshes an issue |
 | Btrfs seed fs-verity qualification | `btrfs-seed-verity.yml` | `workflow_dispatch` only (`image_ref`, default `dakota:testing`) — non-publishing gate 1 of #395 |
 | Prototype raw medium boot | `test-raw-installer.yml` | Installer-input PRs to main, `workflow_dispatch` — non-publishing boot smoke; serial log only |
 | Experimental gnome-setup EROFS E2E | `test-gnome-setup-erofs.yml` | Installer-input PRs to main, `workflow_dispatch` — non-publishing scripted + GUI install E2E; logs/screenshots only |
@@ -528,7 +529,7 @@ terminates it. The job summary maps the exit code to the phase name.
 
 **Matrix:** `dakota × installer_channel: [dev, stable]` (fail-fast: false)
 **Timeout:** 120 minutes
-**Triggers:** weekly Wednesday 04:00 UTC and `workflow_dispatch` only
+**Triggers:** `workflow_dispatch` only (weekly schedule paused, #119)
 
 This acceptance workflow builds a debug ISO for each installer channel and runs
 `just gui-e2e dakota`. The recipe drives the desktop's already auto-launched
