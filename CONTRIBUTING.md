@@ -47,7 +47,7 @@ These workflows run on PRs:
 - `test-plain-install.yml` — reports the `Plain E2E gate` check; the plain install E2E itself runs in the merge queue
 - `utah-image-installer.yml` — only for PRs that change `image-installer/utah/`, that workflow, or `tests/test_utah_image_installer.py`
 
-The Dakota ISO is built and published daily (`build-iso.yml`). The LUKS and plain install E2E tests run on push to `main` (docs-only changes are skipped) and weekly. See [`docs/ci.md`](docs/ci.md).
+The legacy Dakota publish workflow (`build-iso.yml`) is switched off on purpose (#623): Dakota ISO downloads have moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) ([`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso)). This repository still publishes the Utah installer (`publish-utah-installer.yml` monthly, `build-iso-utah.yml` on demand). The LUKS and plain install E2E tests run on push to `main` (docs-only changes are skipped) and weekly. See [`docs/ci.md`](docs/ci.md).
 
 ## Related repos
 

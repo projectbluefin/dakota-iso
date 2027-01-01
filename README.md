@@ -1,12 +1,16 @@
 # Dakota Live ISO
 
-[![Build and Publish](https://github.com/projectbluefin/dakota-iso/actions/workflows/build-iso.yml/badge.svg)](https://github.com/projectbluefin/dakota-iso/actions/workflows/build-iso.yml)
+> **Dakota ISO downloads have moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota).**
+>
+> The nightly Dakota build in this repository (`build-iso.yml`) is switched off on purpose ([#623](https://github.com/projectbluefin/dakota-iso/issues/623)). Dakota installers are now built and published from [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) (weekly `Build ISO` workflow, [projectbluefin/dakota#2191](https://github.com/projectbluefin/dakota/pull/2191); see [#493](https://github.com/projectbluefin/dakota-iso/issues/493)):
+>
+> - **Stable:** [⬇ `bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso) · [Checksum](https://projectbluefin.dev/bluefin-stable-x86_64.iso-CHECKSUM)
+> - **Testing:** [⬇ `bluefin-testing-x86_64.iso`](https://projectbluefin.dev/bluefin-testing-x86_64.iso) · [Checksum](https://projectbluefin.dev/bluefin-testing-x86_64.iso-CHECKSUM)
+> - **Downloads page:** [docs.projectbluefin.io/downloads](https://docs.projectbluefin.io/downloads)
+>
+> The legacy `dakota-live-latest.iso` file from this repository is no longer updated daily. This repository still builds the Utah installer.
 
-| Variant | Download | Checksum | Size | Published (UTC) | Validation | Last 3 builds |
-|---------|----------|----------|------|-----------------|------------|---------------|
-| `dakota` | [⬇ `dakota-live-latest.iso`](https://projectbluefin.dev/dakota-live-latest.iso) | [checksum `a163b05e…`](https://projectbluefin.dev/dakota-live-latest.iso-CHECKSUM) | 3.95 GiB | 2026-08-01 16:57 | [run #233](https://github.com/projectbluefin/dakota-iso/actions/runs/30706713158) | [b1](https://projectbluefin.dev/dakota-live-backup-1.iso) · [b2](https://projectbluefin.dev/dakota-live-backup-2.iso) · [b3](https://projectbluefin.dev/dakota-live-backup-3.iso) |
-
-Builds the bootable UEFI live ISO from [Dakota](https://github.com/projectbluefin/dakota) images.
+Builds the legacy bootable UEFI live ISO from [Dakota](https://github.com/projectbluefin/dakota) images, and the active Utah installer media.
 
 The ISO boots the **NVIDIA** variant live and embeds the OCI image in an offline store
 inside the squashfs so the target OS can be installed on any hardware without a network pull.
@@ -15,12 +19,16 @@ inside the squashfs so the target OS can be installed on any hardware without a 
 
 | Variant | Base image | Bootloader | Composefs | State |
 |---------|-----------|------------|-----------|-------|
-| `dakota` | `ghcr.io/projectbluefin/dakota-nvidia:stable` | systemd-boot | yes | **active** — built, tested, and published daily |
+| `dakota` | `ghcr.io/projectbluefin/dakota-nvidia:stable` | systemd-boot | yes | **publishing moved** — `build-iso.yml` is switched off ([#623](https://github.com/projectbluefin/dakota-iso/issues/623)); current Dakota ISOs are published by [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) ([`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso)) |
 | `utah` | `ghcr.io/projectbluefin/utah:stable` | grub2 | no | **active** — ISO built on demand via `build-iso-utah.yml` (dispatch only); the monthly publish (8th, 05:00 UTC) is the gnome-setup installer medium via `publish-utah-installer.yml` |
 | `bluefin` | `ghcr.io/projectbluefin/bluefin-nvidia:stable` | grub2 | no | retired (#228) — matrix entry disabled |
 | `bluefin-lts-hwe` | `ghcr.io/projectbluefin/bluefin-lts-hwe-nvidia:stable` | grub2 | no | retired (#228) — matrix entry disabled |
 
-This repo ships the Dakota and Utah live ISOs. Bluefin and Bluefin LTS HWE
+This repo still builds the Utah installer (monthly gnome-setup medium via
+`publish-utah-installer.yml` and on-demand live ISO via `build-iso-utah.yml`).
+Dakota ISO publishing moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota)
+([`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso)), and
+`build-iso.yml` here is switched off (#623). Bluefin and Bluefin LTS HWE
 variants are retired (#228) from CI builds and release promotion. Their offline configs
 remain intact in `live/src/` — see [`docs/variants.md`](docs/variants.md) for revival steps.
 

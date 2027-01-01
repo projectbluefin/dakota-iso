@@ -4,18 +4,22 @@ How the GitHub Actions workflows build, test, and publish Dakota ISOs.
 
 ## ISOs produced
 
-Two ISOs are built and published to R2, alongside the monthly Utah installer
-medium (Dakota daily; the Utah live ISO build is now `workflow_dispatch` only —
-the monthly Utah publish moved to `publish-utah-installer.yml`):
+Dakota ISO publishing has moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota)
+(weekly `Build ISO` workflow, `projectbluefin/dakota#2191`, publishing
+[`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso) and
+[`bluefin-testing-x86_64.iso`](https://projectbluefin.dev/bluefin-testing-x86_64.iso); see #493 and #623).
+`build-iso.yml` in this repository is **disabled manually on purpose** and no longer refreshes
+`dakota-live-latest.iso`. This repository still builds the Utah installer
+(`publish-utah-installer.yml` monthly on the 8th, and `build-iso-utah.yml` via `workflow_dispatch` only):
 
-| ISO | Workflow | R2 latest name | Image embedded | Trigger |
+| ISO | Workflow | R2 latest name | Image embedded | Trigger / State |
 |---|---|---|---|---|
-| Dakota | `build-iso.yml` | `dakota-live-latest.iso` | `projectbluefin/dakota-nvidia:stable` or a dispatched `dakota-nvidia@sha256:...` digest | Daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`) |
+| Dakota (legacy) | `build-iso.yml` | `dakota-live-latest.iso` | `projectbluefin/dakota-nvidia:stable` or a dispatched `dakota-nvidia@sha256:...` digest | **Disabled manually (#623)** — publishing moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) (`bluefin-stable-x86_64.iso`). Do not enable or run it. (Workflow file still defines daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch`.) |
 | Utah | `build-iso-utah.yml` | `utah-live-latest.iso` | `projectbluefin/utah:stable` | `workflow_dispatch` only (monthly retired — see `publish-utah-installer.yml`) |
 | Utah installer (monthly) | `publish-utah-installer.yml` | `utah-installer-latest.raw.xz`, `utah-installer-latest.iso` | `projectbluefin/utah:stable` (signature-verified digest) | Monthly 8th 05:00 UTC, `workflow_dispatch` |
 
-The Bluefin and Bluefin LTS HWE ISOs are **retired**. As of
-#228 this repo ships Dakota and Utah; `build-iso-utah.yml` runs on
+The Bluefin and Bluefin LTS HWE ISOs are **retired** (#228). This repository's
+active publisher is Utah: `build-iso-utah.yml` runs on
 `workflow_dispatch` only — Utah installs with upstream gnome-setup, not fisherman
 (projectbluefin/utah#1569), and `publish-utah-installer.yml` publishes that
 medium monthly on the 8th instead.
@@ -23,22 +27,20 @@ See [`docs/variants.md`](variants.md) for the full dormancy map and revival step
 
 | ISO | Workflow | R2 latest name | State |
 |---|---|---|---|
+| Dakota (legacy) | `build-iso.yml` | `dakota-live-latest.iso` | disabled manually (#623) — moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) ([`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso)) |
 | Bluefin | `build-iso-utah.yml` | `bluefin-live-latest.iso` | retired (#228) — matrix entry disabled |
 | Bluefin LTS HWE | `build-iso-utah.yml` | `bluefin-lts-hwe-live-latest.iso` | retired (#228) — matrix entry disabled |
 | Utah | `build-iso-utah.yml` | `utah-live-latest.iso` | dispatch-only (monthly retired; `publish-utah-installer.yml` publishes the monthly medium) |
 
-The Dakota ISO is a **unified NVIDIA ISO** — the live environment boots the NVIDIA variant; the offline OCI store lets the installer deploy to non-NVIDIA hardware without a network pull (bootc auto-rebases on first upgrade).
+The legacy Dakota ISO built here is a **unified NVIDIA ISO** — the live environment boots the NVIDIA variant; the offline OCI store lets the installer deploy to non-NVIDIA hardware without a network pull (bootc auto-rebases on first upgrade).
 
-To trigger a fresh Dakota publish:
-```bash
-gh workflow run build-iso.yml --ref main
-```
+`build-iso.yml` is switched off on purpose (#623). Do not re-enable or trigger it unless a maintainer decides to reverse that decision; current Dakota ISOs are published from [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota).
 
 ## Workflows
 
 | Workflow | File | Trigger |
 |---|---|---|
-| Dakota Build & Publish | `build-iso.yml` | Daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`); reads the R2 credentials from the `r2-production` environment |
+| Dakota Build & Publish | `build-iso.yml` | **Disabled manually (#623)** — publishing moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) (`bluefin-stable-x86_64.iso`); file defines daily 03:00 UTC, `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`) and reads R2 credentials from `r2-production` |
 | Utah Build & Publish | `build-iso-utah.yml` | `workflow_dispatch` only (monthly retired; bluefin entries retired in #228); reads the R2 credentials from the `r2-production` environment |
 | Utah Installer Publish | `publish-utah-installer.yml` | Monthly 8th 05:00 UTC, `workflow_dispatch` (`skip_upload`, `iso`) — publishes the gnome-setup medium (raw.xz + hybrid ISO) that replaces the fisherman live ISO; signs `utah-installer-latest.raw.xz` and `.iso` and reads the R2 credentials from the `r2-production` environment |
 | LUKS E2E Test | `test-luks-install.yml` | Push to main (docs ignored), weekly Mon 04:00 UTC, `workflow_dispatch` — `dakota` matrix only |
@@ -138,7 +140,8 @@ Three rules for anyone changing these workflows:
   too early breaks the nightly upload; never deleting them leaves #404 open.
   See [`docs/r2-promotion.md`](r2-promotion.md) for the exact steps.
 
-The daily stats run and the nightly publish run are schedules on the default
+The scheduled jobs (`r2-download-stats.yml` daily, `publish-utah-installer.yml`
+monthly, and `build-iso.yml` while it was enabled) run on the default
 branch, so the `main`-only rule does not block them — and neither environment
 may require an approving reviewer, because a scheduled run cannot collect one.
 
@@ -210,7 +213,8 @@ so their alerts are never held back.
 
 ## build-iso.yml
 
-**Triggers:** Daily 03:00 UTC (`0 3 * * *`), `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`)
+**Status:** **Disabled manually (#623)** — kept switched off on purpose. Dakota ISO downloads moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) (weekly `Build ISO` workflow, `projectbluefin/dakota#2191`, publishing [`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso) and [`bluefin-testing-x86_64.iso`](https://projectbluefin.dev/bluefin-testing-x86_64.iso)). Do not enable or run `build-iso.yml` without maintainer approval.
+**Configured triggers (inactive while disabled):** Daily 03:00 UTC (`0 3 * * *`), `workflow_dispatch`, `repository_dispatch` (`dakota-release`, `client_payload.image_ref`)
 **Job:** `build-and-publish` (single job, no matrix)
 **Runner:** `ubuntu-26.04`
 **Runs as:** root via `sudo`
@@ -973,6 +977,8 @@ This keeps fresh Dakota image updates flowing daily while preserving on-demand
 manual runs. For mid-cycle named releases (e.g. a new alpha), use the manual
 promotion flow documented in `docs/r2-promotion.md`.
 
+*(Superseded 2026-12-26 / #623: `build-iso.yml` is now disabled manually on purpose; Dakota ISO publishing moved to `projectbluefin/dakota`.)*
+
 ### E2E on push to main: cancel superseded runs, skip doc-only pushes (2026-09-22)
 
 When multiple PRs are merged to `main` in close succession, each merge triggers
@@ -1233,3 +1239,15 @@ Whenever a CI task requires a GitHub Action, your first step is to grep the orga
 3. Pinned both invariants in `tests/test_live_build_invariants.py` (`test_publish_workflows_have_timeout_headroom_for_zstd19_and_e2e` and `test_publish_workflows_rotate_r2_backups_with_copyto_not_moveto`).
 
 **Rule:** Keep `build-iso.yml` and `build-iso-utah.yml` job `timeout-minutes` at least 60 minutes above the sum of their step-level timeouts (`>= 180`), and always rotate R2 backup slots with `rclone copyto`, never `rclone moveto`.
+
+### Dakota nightly ISO build switched off — publishing moved to `projectbluefin/dakota` (2027-01-01)
+
+**What happened:** `build-iso.yml` ("Build and Publish Dakota Live ISO") was disabled manually on 2026-12-26 (`state: disabled_manually`), stopping nightly updates to `dakota-live-latest.iso`. Issue #623 confirmed that the workflow stays switched off on purpose.
+
+**Why:** Dakota's installers now come from [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) (ruling on #493), which runs its own weekly `Build ISO` workflow (`projectbluefin/dakota#2191`) and publishes [`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso) and [`bluefin-testing-x86_64.iso`](https://projectbluefin.dev/bluefin-testing-x86_64.iso). The Bluefin website and [downloads page](https://docs.projectbluefin.io/downloads) link to `bluefin-stable-x86_64.iso`, not `dakota-live-latest.iso`. Re-enabling `build-iso.yml` would refresh a file those pages no longer offer and, after #615, its first run would permanently prune backup slots numbered above 3.
+
+**Rule:** Keep `build-iso.yml` disabled; do not enable or dispatch it without explicit maintainer approval. Check workflow state directly with:
+```bash
+gh api repos/projectbluefin/dakota-iso/actions/workflows/build-iso.yml --jq '{name,state,updated_at}'
+```
+Leave the Utah installer workflows (`publish-utah-installer.yml`, `build-iso-utah.yml`) intact — this repository still builds the Utah installer.

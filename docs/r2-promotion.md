@@ -5,10 +5,11 @@ and maintaining the `latest` pointers.
 
 ## ⛔ Critical rule: never manually overwrite `latest`
 
-**`dakota-live-latest.iso` is the production artifact users download. Only CI
-may write to it — after the E2E gate passes.**
+**Only CI may write to `*-latest.iso` pointers on R2 — after the E2E gate passes.**
 
-Manual `rclone copyto` to the `latest` pointer is prohibited. It bypasses
+> **Dakota download moved (#623):** `build-iso.yml` is disabled manually on purpose, so `dakota-live-latest.iso` is no longer the current Dakota download and is no longer updated daily. Current Dakota downloads are published by [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) at [`https://projectbluefin.dev/bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso) (stable) and [`https://projectbluefin.dev/bluefin-testing-x86_64.iso`](https://projectbluefin.dev/bluefin-testing-x86_64.iso) (testing). This repository still builds the Utah installer.
+
+Manual `rclone copyto` to any `latest` pointer (including legacy `dakota-live-latest.iso`) is prohibited. It bypasses
 the CI E2E test gate (`plain-e2e`) and ships untested ISOs to users.
 This caused a production outage in June 2026 (broken XFS install, issue [#85](https://github.com/projectbluefin/dakota-iso/issues/85)).
 
@@ -100,10 +101,21 @@ done
 | `dakota-live-alpha3.iso` | `20260614-9939dd7` | First build with fixed installer (fisherman v0.2.1, bootc-installer v2.7.3) |
 | `dakota-live-alpha4.iso` | `20260618-f095551` | composefs installed-boot fix; root-mount-spec injection in build-live-squashfs.sh |
 | `dakota-live-alpha5.iso` | `20260701-7ee8e14` | New alpha5 release from the triggered build |
-| `dakota-live-alpha6.iso` | _to be confirmed_ | Planned: not yet promoted. `build-iso.yml` rotates `dakota-live-latest.iso` daily, so the source build ID is whichever build is latest when `promote-release.yml` is dispatched from `main`; record it from the run summary afterwards |
-| `dakota-live-latest.iso` | Latest CI build | Auto-updated by daily `build-iso.yml` |
+| `dakota-live-alpha6.iso` | _to be confirmed_ | Not promoted; `build-iso.yml` is now disabled manually (#623) and Dakota ISO publishing moved to `projectbluefin/dakota` |
+| `dakota-live-latest.iso` | Legacy CI build | **No longer updated daily** — `build-iso.yml` is disabled manually (#623); current Dakota download is [`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso) from [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) |
 
 ## Public URLs
+
+Current Dakota downloads (published by [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota), see [docs.projectbluefin.io/downloads](https://docs.projectbluefin.io/downloads)):
+
+```
+https://projectbluefin.dev/bluefin-stable-x86_64.iso
+https://projectbluefin.dev/bluefin-stable-x86_64.iso-CHECKSUM
+https://projectbluefin.dev/bluefin-testing-x86_64.iso
+https://projectbluefin.dev/bluefin-testing-x86_64.iso-CHECKSUM
+```
+
+Legacy Dakota URLs from this repository (`build-iso.yml` is disabled manually, #623 — these files are no longer refreshed daily) and active Utah URLs:
 
 ```
 https://projectbluefin.dev/dakota-live-latest.iso
@@ -170,9 +182,11 @@ podman run --rm \
 # Must show: GPT type GUID: 28732ac1... (EFI System Partition OK)
 ```
 
-## CI upload (build-iso.yml)
+## CI upload (build-iso.yml — disabled)
 
-CI uploads latest objects only:
+> `build-iso.yml` is disabled manually on purpose (#623) because Dakota ISO publishing moved to [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) (`bluefin-stable-x86_64.iso`). Do not enable or dispatch it without maintainer approval.
+
+When enabled, CI uploads latest objects only:
 1. `dakota-live-latest.iso`
 2. `dakota-live-latest.iso-CHECKSUM`
 3. `dakota-live-latest.iso-CHECKSUM.sigstore.json` / `.sig` / `.pem` — keyless cosign signature of the checksum (the `.sigstore.json` bundle is the primary artifact; `.sig`/`.pem` kept alongside)
@@ -196,7 +210,7 @@ rule allows `main` only.
 | Environment | Reader | Secret | Deployment branch rule |
 |---|---|---|---|
 | `r2-production` | `promote` job in `promote-release.yml` | `RCLONE_CONFIG_R2_ACCESS_KEY_ID`, `RCLONE_CONFIG_R2_SECRET_ACCESS_KEY`, `RCLONE_CONFIG_R2_ENDPOINT` | `main` only |
-| `r2-production` | `build-and-publish` job in `build-iso.yml` (nightly Dakota publish) | the same three | `main` only |
+| `r2-production` | `build-and-publish` job in `build-iso.yml` (legacy Dakota publish — disabled manually, #623) | the same three | `main` only |
 | `r2-production` | `build-and-publish` job in `build-iso-utah.yml` (on-demand Utah build) | the same three | `main` only |
 | `r2-production` | `publish` job in `publish-utah-installer.yml` (monthly Utah installer medium) | the same three | `main` only |
 | `r2-observability` | `count` job in `r2-download-stats.yml` | `CF_OBSERVABILITY_TOKEN` | `main` only |
@@ -282,11 +296,12 @@ gh secret delete RCLONE_CONFIG_R2_ENDPOINT          --repo projectbluefin/dakota
 gh secret delete CF_OBSERVABILITY_TOKEN             --repo projectbluefin/dakota-iso
 ```
 
-`r2-production` must not require an approving reviewer: the nightly publish
-lanes share it, they run on a schedule, and a scheduled run cannot collect a
-human approval. `r2-observability` must not either, because the stats job also
-runs on a daily schedule. If a reviewer is wanted for the manual promotion
-tool, give that job an environment of its own.
+`r2-production` must not require an approving reviewer: scheduled publish runs
+(`publish-utah-installer.yml` monthly, and `build-iso.yml` while it was enabled)
+share it, and a scheduled run cannot collect a human approval. `r2-observability`
+must not either, because the stats job also runs on a daily schedule. If a
+reviewer is wanted for the manual promotion tool, give that job an environment
+of its own.
 
 A new job or step that reads one of these credentials needs an environment that
 gates it. `tests/test_workflow_protected_environments.py` fails when a reader
@@ -342,9 +357,11 @@ gh secret list --repo projectbluefin/dakota-iso
 # RCLONE_CONFIG_R2_ACCESS_KEY_ID and RCLONE_CONFIG_R2_SECRET_ACCESS_KEY
 # should show today's timestamp
 ```
-Then publish once from `main` (`gh workflow run build-iso.yml --ref main`) and
-confirm the upload step succeeded, so the nightly lane is known to work on the
-new key before the old one disappears.
+Then verify the new key on an active `r2-production` workflow from `main`
+(do **not** enable or dispatch `build-iso.yml`, which is disabled manually on
+purpose — #623; confirm with a maintainer before running a live upload such as
+`publish-utah-installer.yml`), so the scheduled publish lane is known to work on
+the new key before the old one disappears.
 
 **Step 5 — Revoke old token** in the Cloudflare dashboard. Only now: revoking
 it while a reader still holds the old value breaks that reader.
@@ -470,10 +487,10 @@ What an agent or maintainer should do differently:
 - A scheduled job cannot wait for a human approval, so an environment that a
   scheduled workflow uses must not require reviewers. Both environments stay
   reviewer-free: `r2-observability` carries the daily stats run, and
-  `r2-production` now carries the nightly Dakota build and the monthly Utah
-  installer publish as well,
+  `r2-production` carries the monthly Utah installer publish (and carried the
+  nightly Dakota build before `build-iso.yml` was disabled in #623),
   which run on a schedule too. A required reviewer on `r2-production` would
-  hang the nightly publish job forever, so a reviewer for the manual promotion
+  hang the scheduled publish job forever, so a reviewer for the manual promotion
   tool needs an environment of its own.
 
 ### `environment:` is job-level only — a step-level key takes the whole lane down (2026-11-25)

@@ -197,6 +197,8 @@ Flatpaks add several more.
 
 ### How a fisherman fix reaches a dakota ISO
 
+> Note (#623): This chain applies only to the legacy fisherman-based Dakota ISO built in this repository (`build-iso.yml` is disabled manually on purpose). Current Dakota ISOs are built and published by [`projectbluefin/dakota`](https://github.com/projectbluefin/dakota) ([`bluefin-stable-x86_64.iso`](https://projectbluefin.dev/bluefin-stable-x86_64.iso)).
+
 Fixing fisherman is not shipping it. The chain has three hops, and each one can be
 stale independently:
 
