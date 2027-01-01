@@ -71,10 +71,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions:
-      contents: write
-      issues: write
-      pull-requests: write
-      actions: read
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +89,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: false
+          persist-credentials: false
 
       # Give the harness a wall-clock deadline 10 minutes before the job's
       # timeout so a hang exits 75 and the evidence uploads still run.
@@ -127,9 +125,11 @@ jobs:
           sudo adduser "$USER" kvm || true
 
       - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | \
-            sudo podman login ghcr.io -u ${{ github.actor }} --password-stdin
+          echo "$GHCR_TOKEN" | \
+            sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Configure podman storage (intelligent driver selection)
         run: bash .github/scripts/configure_podman_storage.sh
@@ -206,47 +206,6 @@ jobs:
             /tmp/plain-screenshot-final.png
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Comment on PR
-        if: github.event_name == 'pull_request' && always()
-        # Fork PRs get a read-only GITHUB_TOKEN, so commenting 403s; don't fail the job over it.
-        continue-on-error: true
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        env:
-          VARIANT:           ${{ matrix.variant }}
-          TEST_RESULT:       ${{ steps.plain_test.outcome }}
-          INSTALLER_CHANNEL: ${{ matrix.installer_channel }}
-          BUILD_S:           ${{ steps.build.outputs.duration }}
-          PLAIN_S:           ${{ steps.plain_test.outputs.duration }}
-          ISO_BYTES:         ${{ steps.build.outputs.iso_size }}
-        with:
-          script: |
-            const variant = process.env.VARIANT || 'dakota';
-            const result  = process.env.TEST_RESULT || 'unknown';
-            const channel = process.env.INSTALLER_CHANNEL || 'unknown';
-            const pass    = result === 'success';
-            const icon    = pass ? '✅' : '❌';
-            const runUrl  = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const fmtDur  = s => s ? `${Math.floor(s/60)}m ${s%60}s` : 'N/A';
-            const fmtMiB  = b => b ? `${(b/1024/1024).toFixed(0)} MiB` : 'N/A';
-            const body = [
-              `## ${icon} Plain Install E2E ${variant} (${channel}) — ${pass ? 'PASSED' : 'FAILED'}`,
-              '',
-              '| Step | Details |',
-              '|------|---------|',
-              `| ISO build    | ${fmtMiB(process.env.ISO_BYTES)} · ${fmtDur(process.env.BUILD_S)} |`,
-              `| Plain E2E    | ${fmtDur(process.env.PLAIN_S)} |`,
-              `| QEMU RAM     | 4096 MiB (tight overlay tmpfs) |`,
-              `| Result       | ${icon} ${result} |`,
-              '',
-              `<sub>[Workflow run](${runUrl})</sub>`,
-            ].join('\n');
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo:  context.repo.repo,
-              issue_number: context.payload.pull_request.number,
-              body,
-            });
 
       - name: Write job summary
         if: always()
