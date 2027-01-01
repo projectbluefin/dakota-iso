@@ -407,7 +407,9 @@ jobs:
           # Rotate stable backups via server-side copy before publishing new latest.
           # Use copyto instead of moveto so neither latest nor any backup slot is
           # deleted during upload or if the job is interrupted mid-rotation (#570).
-          FILES="$(rclone lsf R2:testing --files-only || true)"
+          # A failed listing must stop the job: an empty list would skip the
+          # backups and still overwrite latest.
+          FILES="$(rclone lsf R2:testing --files-only)"
           exists() { grep -Fxq "$1" <<<"$FILES"; }
           copy_if_exists() {
             local src="$1" dst="$2"

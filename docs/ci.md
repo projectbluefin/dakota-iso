@@ -280,6 +280,11 @@ latest   → backup-1
 new ISO  → latest
 ```
 
+If the bucket listing (`rclone lsf`) that drives the rotation fails, the upload
+step in `build-iso.yml`, `build-iso-utah.yml` and `publish-utah-installer.yml`
+stops before copying anything. Do not add `|| true` to it: an empty list skips
+the backups and still overwrites `latest` (#670).
+
 Objects published per build:
 - `dakota-live-latest.iso` + `-CHECKSUM` + `-CHECKSUM.sigstore.json` + `-CHECKSUM.sig` + `-CHECKSUM.pem` (always overwritten; the `.sigstore.json` bundle is the primary artifact, `.sig`/`.pem` kept alongside for now)
 - `dakota-live-backup-{1,2,3}.iso` + `-CHECKSUM` + `-CHECKSUM.sigstore.json` + `-CHECKSUM.sig` +
