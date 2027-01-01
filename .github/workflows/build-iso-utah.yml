@@ -121,7 +121,9 @@ jobs:
       - name: Install Cosign
         if: steps.should_build.outputs.build == 'true'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        # cosign v3 (the installer default) signs the checksum as a Sigstore
+        with:
+          cosign-release: v3.1.7
+        # Cosign v3 signs the checksum as a Sigstore
         # bundle. The legacy .sig/.pem pair is still published next to it for a
         # while so existing verify instructions keep working (#360).
 
@@ -352,7 +354,7 @@ jobs:
       # It runs under the same conditions as the upload, before it: if signing
       # fails, nothing is published or rotated.
       #
-      # cosign v3 (the installer default) signs in the new Sigstore bundle
+      # Cosign v3 signs in the new Sigstore bundle
       # format by default and ignores --output-signature/--output-certificate,
       # so a single call cannot produce both. Sign twice (#360): the bundle is
       # the primary artifact, and the legacy .sig/.pem pair is kept next to it

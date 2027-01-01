@@ -62,6 +62,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
       - id: pin
         run: |
           set -euo pipefail
@@ -111,6 +113,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
       - name: Prepare host (podman storage and work dir on /mnt)
         timeout-minutes: 40
         run: |

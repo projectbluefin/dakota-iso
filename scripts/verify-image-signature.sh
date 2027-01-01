@@ -105,11 +105,19 @@ if ! command -v cosign >/dev/null 2>&1; then
 fi
 
 echo "==> Verifying cosign signature: ${ref} (signed from ${signing_repo})" >&2
-verified=$(cosign verify "${ref}" \
-    --certificate-oidc-issuer="${OIDC_ISSUER}" \
-    --certificate-identity-regexp="${IDENTITY_REGEXP}" \
-    --certificate-github-workflow-repository="${signing_repo}" \
-    --output json)
+# Dakota, Utah and Bluefin carry a legacy .sig signature, which cosign v3.1.7
+# reads only with --new-bundle-format=false. Bluefin LTS :stable carries only a
+# new-format signature, which that flag hides. Try both; the identity checks are
+# the same either way.
+verify_args=(
+    "${ref}"
+    --certificate-oidc-issuer="${OIDC_ISSUER}"
+    --certificate-identity-regexp="${IDENTITY_REGEXP}"
+    --certificate-github-workflow-repository="${signing_repo}"
+    --output json
+)
+verified=$(cosign verify "${verify_args[@]}" --new-bundle-format=false) ||
+    verified=$(cosign verify "${verify_args[@]}")
 
 digest=$(jq -r '.[0].critical.image["docker-manifest-digest"]' <<<"$verified")
 if [[ -z "$digest" || "$digest" == "null" ]]; then
