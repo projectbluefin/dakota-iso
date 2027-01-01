@@ -31,3 +31,24 @@ jobs:
     uses: projectbluefin/actions/.github/workflows/reusable-pinned-fetches.yml@d30de6681b419e9af68bd7d033198963f6d9c2d3 # v1
     with:
       mode: warn
+
+  # Shared workflow-safety gate (projectbluefin/actions#674): fail a change
+  # that gives a job rights it does not use, passes on every secret, or pastes
+  # an expression into a shell command. Accept a finding only with an inline
+  # `# zizmor: ignore[rule]` and a comment that says why.
+  zizmor:
+    name: Audit GitHub Actions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: zizmor
+        uses: docker://ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+        with:
+          args: --offline --format=github --min-severity=medium --min-confidence=medium .
