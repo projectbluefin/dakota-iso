@@ -48,6 +48,7 @@ def _run(tmp_path, name, bucket, extra_env=None):
         (bindir / tool).chmod(0o755)
     env = {
         **os.environ,
+        "RUNNER_TEMP": str(tmp_path),
         "PATH": f"{bindir}:{os.environ['PATH']}",
         "BUCKET": str(bucket),
         "SRC": SRC,
@@ -88,6 +89,8 @@ def test_promotion_copies_signature_and_keeps_signed_checksum(tmp_path):
 
     log = (tmp_path / "cosign.log").read_text()
     assert "verify-blob" in log
+    assert f"{tmp_path}/promote-release." in log
+    assert not list(tmp_path.glob("promote-release.*"))
     assert r"workflows/build-iso\.yml@refs/heads/main$" in log
 
 
