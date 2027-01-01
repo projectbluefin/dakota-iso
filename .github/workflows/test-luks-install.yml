@@ -61,10 +61,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions:
-      contents: write
-      issues: write
-      pull-requests: write
-      actions: read
+      contents: write  # publish_screenshots.sh pushes the ci-screenshots branch
     strategy:
       fail-fast: false
       matrix:
@@ -77,6 +74,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Give the harness a wall-clock deadline 10 minutes before the job's
       # timeout so a hang exits 75 and the evidence uploads still run.
@@ -104,9 +103,11 @@ jobs:
         run: sudo ln -sf "$(command -v cosign)" /usr/local/bin/cosign
 
       - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | \
-            sudo podman login ghcr.io -u ${{ github.actor }} --password-stdin
+          echo "$GHCR_TOKEN" | \
+            sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Configure podman storage (intelligent driver selection)
         run: bash .github/scripts/configure_podman_storage.sh
@@ -195,56 +196,6 @@ jobs:
             echo "${pair#*:}=${url}" >> "$GITHUB_OUTPUT"
             echo "Published ${label} → ${url}"
           done
-
-      - name: Post PR comment
-        if: always() && github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        env:
-          VARIANT:           ${{ matrix.variant }}
-          LIVE_URL:          ${{ steps.screenshots.outputs.live_url }}
-          PLYMOUTH_URL:      ${{ steps.screenshots.outputs.plymouth_url }}
-          FINAL_URL:         ${{ steps.screenshots.outputs.final_url }}
-          BUILD_S:           ${{ steps.build.outputs.duration }}
-          LUKS_S:            ${{ steps.luks_test.outputs.duration }}
-          ISO_BYTES:         ${{ steps.build.outputs.iso_size }}
-          TEST_RESULT:       ${{ steps.luks_test.outcome }}
-          INSTALLER_CHANNEL: ${{ matrix.installer_channel }}
-        with:
-          script: |
-            const variant = process.env.VARIANT || 'dakota';
-            const result  = process.env.TEST_RESULT || 'unknown';
-            const channel = process.env.INSTALLER_CHANNEL || 'unknown';
-            const pass    = result === 'success';
-            const icon    = pass ? '✅' : '❌';
-            const runUrl  = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-
-            const fmtDur = s => s ? `${Math.floor(s/60)}m ${s%60}s` : 'N/A';
-            const fmtMiB = b => b ? `${(b/1024/1024).toFixed(0)} MiB` : 'N/A';
-
-            const img = (url, alt) => url ? `**${alt}**\n![${alt}](${url})\n` : '';
-
-            const body = [
-              `## ${icon} LUKS End-to-End Test ${variant} (${channel}) — ${pass ? 'PASSED' : 'FAILED'}`,
-              '',
-              '| Step | Details |',
-              '|------|---------|',
-              `| ISO build | ${fmtMiB(process.env.ISO_BYTES)} · ${fmtDur(process.env.BUILD_S)} |`,
-              `| LUKS E2E  | ${fmtDur(process.env.LUKS_S)} |`,
-              `| Result    | ${icon} ${result} |`,
-              '',
-              img(process.env.LIVE_URL,     'Live boot'),
-              img(process.env.PLYMOUTH_URL, 'Plymouth passphrase prompt'),
-              img(process.env.FINAL_URL,    'Installed system (post-LUKS unlock)'),
-              `<sub>[Workflow run](${runUrl})</sub>`,
-            ].join('\n');
-
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo:  context.repo.repo,
-              issue_number: context.payload.pull_request.number,
-              body,
-            });
 
       - name: Write job summary
         if: always()
