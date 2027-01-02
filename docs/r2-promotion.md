@@ -525,3 +525,10 @@ What an agent or maintainer should do differently:
   the same test — deleting the `environment:` line is not a way out.
 - `actionlint` (via `pre-commit run --all-files`) catches the step-level key as
   a workflow syntax error; run it before committing a workflow change.
+
+### Isolate promotion verification files (2027-01-01)
+
+Fixed filenames in a shared temporary directory can make local promotion tests
+fail when a different user owns files from an earlier run. The verification step
+creates a fresh directory under `RUNNER_TEMP` (or `/tmp` when unset) and removes
+it on exit. The tests set `RUNNER_TEMP` to their own pytest temporary directory.

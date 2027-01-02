@@ -154,19 +154,22 @@ jobs:
             exit 1
           fi
 
+          scratch="$(mktemp -d "${RUNNER_TEMP:-/tmp}/promote-release.XXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+
           # Verify the promoted checksum the same way a user would: against its
           # bundle and the identity of the CI workflow that signed it.
-          rclone cat "R2:testing/${DST}-CHECKSUM" > /tmp/promoted-CHECKSUM
-          rclone cat "R2:testing/${DST}-CHECKSUM.sigstore.json" > /tmp/promoted-CHECKSUM.sigstore.json
+          rclone cat "R2:testing/${DST}-CHECKSUM" > "$scratch/promoted-CHECKSUM"
+          rclone cat "R2:testing/${DST}-CHECKSUM.sigstore.json" > "$scratch/promoted-CHECKSUM.sigstore.json"
           cosign verify-blob \
-            --bundle /tmp/promoted-CHECKSUM.sigstore.json \
+            --bundle "$scratch/promoted-CHECKSUM.sigstore.json" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             --certificate-identity-regexp "^https://github\\.com/projectbluefin/dakota-iso/\\.github/workflows/${SIGNER_RE}@refs/heads/main\$" \
-            /tmp/promoted-CHECKSUM
+            "$scratch/promoted-CHECKSUM"
 
           # Hash the promoted ISO itself: a build publishing during the copy can
           # leave an ISO that does not belong to the signed checksum.
-          SIGNED_SUM="$(awk '{print $1}' /tmp/promoted-CHECKSUM)"
+          SIGNED_SUM="$(awk '{print $1}' "$scratch/promoted-CHECKSUM")"
           DST_SUM="$(rclone cat "R2:testing/${DST}" | sha256sum | awk '{print $1}')"
           if [[ "${SIGNED_SUM}" != "${DST_SUM}" ]]; then
             echo "::error::${DST} does not match its signed checksum; re-run with overwrite=true"
@@ -176,9 +179,9 @@ jobs:
           # The signed checksum names the latest object, so `sha256sum -c` cannot
           # run against the promoted filename. Publish the renamed line as a
           # separate, unsigned file and leave the signed checksum untouched.
-          printf '%s  %s\n' "${DST_SUM}" "${DST}" > /tmp/promoted-SHA256SUMS
+          printf '%s  %s\n' "${DST_SUM}" "${DST}" > "$scratch/promoted-SHA256SUMS"
           rclone copyto --log-level INFO --s3-no-check-bucket \
-            /tmp/promoted-SHA256SUMS "R2:testing/${DST}-SHA256SUMS"
+            "$scratch/promoted-SHA256SUMS" "R2:testing/${DST}-SHA256SUMS"
 
           {
             echo "## Promoted release"
