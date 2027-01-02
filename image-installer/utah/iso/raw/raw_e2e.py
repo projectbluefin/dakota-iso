@@ -624,8 +624,9 @@ def setup_state_script(boot_pass):
     """e2e-services.sh's verify_setup_state, run in the guest as the test user.
 
     Its ssh_target/scp_target reach the installed system from the host; here
-    they run locally. TEST_PASSWORD feeds its `sudo -S`."""
-    return (f"ROOT={GUEST_SCRIPTS} TEST_USER={USER} TEST_PASSWORD={PASSWORD}; "
+    they run locally. TEST_PASSWORD feeds its `sudo -S`. fail inside $(...) ends
+    only that subshell, so without set -e an unreadable contract would pass."""
+    return (f"set -e; ROOT={GUEST_SCRIPTS} TEST_USER={USER} TEST_PASSWORD={PASSWORD}; "
             'ssh_target() { bash -c "$1"; }; scp_target() { cp "$1" "${2#*:}"; }; '
             'fail() { echo "FAIL: $*" >&2; exit 1; }; '
             f"source {GUEST_SCRIPTS}/e2e-services.sh; verify_setup_state {shlex.quote(boot_pass)}")
@@ -1933,7 +1934,7 @@ class Harness:
         passphrase = "" if self.tpm else f"sudo NEWPASSWORD={PIN} {cryptenroll} --unlock-key-file=/dev/null --password \"$dev\" && "
         enroll = (f" && dev=$(lsblk -rnpo NAME,FSTYPE {self.target_disk} | awk '$2 == \"crypto_LUKS\" {{print $1}}') && "
                   f"empty=$(sudo {cryptenroll} \"$dev\" | awk '$2 == \"password\" {{print $1}}') && {passphrase}"
-                  f"sudo {cryptenroll} --unlock-key-file=/dev/null --recovery-key --wipe-slot=\"$empty\" \"$dev\" 2>&1")
+                  f"sudo {cryptenroll} --unlock-key-file=/dev/null --recovery-key --wipe-slot=\"$empty\" \"$dev\" 2>&1 && sudo systemctl start {unit}")
         out = self.ssh("liveuser", f"sudo varlinkctl call --more /run/systemd/io.systemd.SysInstall io.systemd.SysInstall.Run "
                        f"{shlex.quote(call)} && sudo systemctl start {unit}" + (enroll if self.encrypt else ""),
                        password="live", timeout=3600, check=False)

@@ -8,7 +8,7 @@
 # hanthor/systemd). utah.live.installer=gnome-setup on the live entry starts it.
 # The layers sit on top of a published Utah digest; the published image is
 # unchanged.
-ARG SOURCE_IMAGE=ghcr.io/projectbluefin/utah:testing@sha256:40e2eba76081733adbd5cb7db4d47d6c2fe45380d3a4ca6f9cdb6946e79d07cd
+ARG SOURCE_IMAGE=ghcr.io/projectbluefin/utah:testing@sha256:fc56c58a9c1661c77712d154b39239037706b4f692f15c5da595eddce117d1ab
 ARG BUILDER_IMAGE=registry.fedoraproject.org/fedora:44@sha256:0bcd9520960a6117fc458a2669c4ce40df328334edb48fa8d1b3e98510b2a24c
 
 # systemd-sysinstall's Varlink API (io.systemd.SysInstall, which gnome-setup
@@ -85,6 +85,7 @@ RUN set -euo pipefail; \
 # offer an installer); the GNOME OS definitions become a link to the ones
 # utah-live-definitions writes at boot.
 FROM ${BUILDER_IMAGE} AS gnome-setup
+COPY gnome-setup-boot.patch /tmp/gnome-setup-boot.patch
 ARG GS_REPO=https://github.com/hanthor/gnome-setup.git
 # Full commit of hanthor/gnome-setup (branch bluefin, shared with Dakota).
 ARG GS_REF=8a64e444dc1574d9d7108c46b1d266442100e3a3
@@ -122,6 +123,7 @@ RUN set -euo pipefail; \
     git_fetch_retry /src "${GS_REPO}" "${GS_REF}"; \
     git -C /src checkout -q FETCH_HEAD; \
     test "$(git -C /src rev-parse HEAD)" = "${GS_REF}"; \
+    git -C /src apply /tmp/gnome-setup-boot.patch; \
     meson setup /src/build /src --prefix=/usr --libdir=lib --buildtype=release; \
     meson compile -C /src/build; \
     meson install -C /src/build --destdir /out; \
