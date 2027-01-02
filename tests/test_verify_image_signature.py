@@ -284,7 +284,11 @@ class TestScriptInvariants(unittest.TestCase):
         text = SCRIPT.read_text(encoding="utf-8")
         m = re.search(r'^COSIGN_VERSION="([^"]+)"$', text, re.M)
         self.assertIsNotNone(m, "COSIGN_VERSION not found")
-        self.assertRegex(m.group(1), r"^v3\.\d+\.\d+$")
+        version_match = re.fullmatch(r"v(3)\.(\d+)\.(\d+)", m.group(1))
+        self.assertIsNotNone(version_match, f"expected cosign v3.x.y, got {m.group(1)!r}")
+        version_tuple = tuple(int(part) for part in version_match.groups())
+        # v3.1.7 clears GO-2026-6974, GO-2026-6865, and GO-2026-6225 (#653).
+        self.assertGreaterEqual(version_tuple, (3, 1, 7), f"cosign fallback {m.group(1)} is older than v3.1.7")
         self.assertNotIn("matches the installer's", text)
 
         shas = {}
